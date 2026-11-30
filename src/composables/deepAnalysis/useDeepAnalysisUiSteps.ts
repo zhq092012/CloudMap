@@ -1,11 +1,20 @@
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import {
   DEEP_ANALYSIS_UI_STEPS,
   type DeepAnalysisStepPanelKind,
   type DeepAnalysisUiStep,
 } from "@/constants/deepAnalysisUiSteps";
 import { useAnalysisStore } from "@/store/modules/analysisStore";
-import { runDeepAnalysisStepConfirm } from "@/composables/deepAnalysis/deepAnalysisStepHandlers";
+import {
+  runDeepAnalysisStepConfirm,
+  runDeepAnalysisStepExecute,
+} from "@/composables/deepAnalysis/deepAnalysisStepHandlers";
+
+/** 顶栏主按钮所处阶段：先执行本步前置，再确认提交 */
+export type DeepAnalysisStepActionPhase = "execute" | "confirm";
+
+/** 顶栏步骤 pill 展示态：未执行 / 待确认（黄）/ 已完成（绿） */
+export type DeepAnalysisStepVisualStatus = "idle" | "pending_confirm" | "completed";
 
 function panelKindToAnalysisType(
   kind: DeepAnalysisStepPanelKind,
@@ -23,12 +32,19 @@ function panelKindToAnalysisType(
 }
 
 /**
- * 深度分析页顶栏 8 步 UI 状态：当前步、确认并继续、与 store.analysisType 同步。
+ * 深度分析页顶栏 8 步 UI 状态：当前步、执行/确认两阶段主按钮、与 store.analysisType 同步。
  */
 export function useDeepAnalysisUiSteps() {
   const analysisStore = useAnalysisStore();
   const currentStepIndex = ref(0);
   const confirming = ref(false);
+  const executing = ref(false);
+  /** 当前步主操作阶段，换步时重置为 execute */
+  const stepActionPhase = ref<DeepAnalysisStepActionPhase>("execute");
+  /** 各步 pill 颜色态，与执行/确认操作同步 */
+  const stepVisualStatuses = ref<DeepAnalysisStepVisualStatus[]>(
+    DEEP_ANALYSIS_UI_STEPS.map(() => "idle"),
+  );
 
   const steps = DEEP_ANALYSIS_UI_STEPS;
   const totalSteps = steps.length;
@@ -56,16 +72,59 @@ export function useDeepAnalysisUiSteps() {
   };
 
   /**
-   * 用户点击「确认并继续」：执行当前步钩子后进入下一步（最后一步仅执行钩子）。
+   * 读取指定步骤的 pill 展示态。
+   * @param index - 0~7
+   */
+  const getStepVisualStatus = (index: number): DeepAnalysisStepVisualStatus =>
+    stepVisualStatuses.value[index] ?? "idle";
+
+  /**
+   * 监听当前步骤序号。
+   * 回调不返回清理函数。
+   * 作用：切换步骤后按该步展示态恢复主按钮阶段（待确认步保持 confirm，其余为 execute）。
+   */
+  watch(currentStepIndex, (index) => {
+    const visual = getStepVisualStatus(index);
+    stepActionPhase.value = visual === "pending_confirm" ? "confirm" : "execute";
+  });
+
+  /**
+   * 用户点击「执行本步骤」：跑当前步前置钩子，成功后进入「确认并继续」阶段。
+   */
+  const executeCurrentStep = async () => {
+    if (executing.value || confirming.value) return;
+    if (stepActionPhase.value !== "execute") return;
+    executing.value = true;
+    const idx = currentStepIndex.value;
+    const prevVisual = getStepVisualStatus(idx);
+    stepVisualStatuses.value[idx] = "pending_confirm";
+    try {
+      await runDeepAnalysisStepExecute(currentStep.value, idx);
+      stepActionPhase.value = "confirm";
+    } catch (error) {
+      stepVisualStatuses.value[idx] = prevVisual;
+      throw error;
+    } finally {
+      executing.value = false;
+    }
+  };
+
+  /**
+   * 用户点击「确认并继续」/「完成」：提交当前步后进入下一步（最后一步不递增序号）。
    */
   const confirmAndContinue = async () => {
-    if (confirming.value) return;
+    if (confirming.value || executing.value) return;
+    if (stepActionPhase.value !== "confirm") return;
     confirming.value = true;
     try {
-      await runDeepAnalysisStepConfirm(currentStep.value, currentStepIndex.value);
+      const idx = currentStepIndex.value;
+      await runDeepAnalysisStepConfirm(currentStep.value, idx);
+      stepVisualStatuses.value[idx] = "completed";
       if (!isLastStep.value) {
         currentStepIndex.value += 1;
         syncAnalysisTypeFromUiStep();
+      } else {
+        stepActionPhase.value = "execute";
       }
     } finally {
       confirming.value = false;
@@ -89,6 +148,11 @@ export function useDeepAnalysisUiSteps() {
     currentStep,
     isLastStep,
     confirming,
+    executing,
+    stepActionPhase,
+    stepVisualStatuses,
+    getStepVisualStatus,
+    executeCurrentStep,
     confirmAndContinue,
     goToStep,
     syncAnalysisTypeFromUiStep,

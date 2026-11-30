@@ -1,7 +1,16 @@
 <template>
   <CloudBrainSectionShell title="重点关注" icon="◎">
     <ul class="focus-list mt-2">
-      <li v-for="item in data.items" :key="item.id" class="focus-item">
+      <!-- 点击整行（除忽略按钮）打开详情弹窗 -->
+      <li
+        v-for="item in data.items"
+        :key="item.id"
+        class="focus-item"
+        role="button"
+        tabindex="0"
+        @click="openDetail(item.id)"
+        @keyup.enter="openDetail(item.id)"
+      >
         <div class="focus-item__head">
           <span class="focus-item__icon" aria-hidden="true">{{ item.icon }}</span>
           <span class="focus-item__title">{{ item.title }}</span>
@@ -10,7 +19,7 @@
             type="button"
             class="focus-item__close"
             aria-label="忽略"
-            @click="emit('dismiss', item.id)"
+            @click.stop="emit('dismiss', item.id)"
           >
             ×
           </button>
@@ -32,10 +41,21 @@
         </div>
       </li>
     </ul>
+
+    <KeyFocusDetailDialog
+      v-model="detailVisible"
+      :focus-item-id="activeDetailId"
+      @locate="onDetailLocate"
+      @brain-read="onBrainRead"
+    />
   </CloudBrainSectionShell>
 </template>
 
 <script setup lang="ts">
+import { ref } from "vue";
+import { ElMessage } from "element-plus";
+/** 重点关注条目详情弹窗 */
+import KeyFocusDetailDialog from "./KeyFocusDetailDialog.vue";
 import CloudBrainSectionShell from "./CloudBrainSectionShell.vue";
 import type { KeyFocusPanelData, KeyFocusSeverity } from "@/mock/cloudBrainPanel";
 
@@ -47,6 +67,26 @@ defineProps<{
 const emit = defineEmits<{
   dismiss: [id: string];
 }>();
+
+const detailVisible = ref(false);
+const activeDetailId = ref<string | undefined>();
+
+/**
+ * 打开指定条目的详情弹窗。
+ * @param id - 重点关注列表项 id
+ */
+const openDetail = (id: string) => {
+  activeDetailId.value = id;
+  detailVisible.value = true;
+};
+
+const onDetailLocate = () => {
+  ElMessage.info(`地图定位：${activeDetailId.value ?? ""}（Mock）`);
+};
+
+const onBrainRead = () => {
+  ElMessage.info(`查看云脑解读：${activeDetailId.value ?? ""}（Mock）`);
+};
 
 /**
  * 严重等级中文文案。
@@ -73,8 +113,18 @@ const severityLabel = (severity: KeyFocusSeverity) => {
 }
 
 .focus-item {
-  padding: 8px 0;
+  padding: 8px 6px;
+  margin: 0 -6px;
   border-bottom: 1px solid #2d3a4d50;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.focus-item:hover,
+.focus-item:focus-visible {
+  background: rgba(37, 49, 65, 0.65);
+  outline: none;
 }
 
 .focus-item:last-child {
