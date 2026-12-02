@@ -276,7 +276,7 @@ onMounted(loadKbs);
 </template>
 
 <style scoped>
-.kb-page { padding: 24px; max-width: 1100px; margin: 0 auto; }
+.kb-page { padding: 24px; }
 .kb-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
 .kb-header h1 { font-size: 1.4rem; color: #f3f4f6; }
 .kb-err { margin-bottom: 12px; }

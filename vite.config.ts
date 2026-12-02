@@ -194,7 +194,7 @@ export default defineConfig(({ mode }) => {
     },
   },
   server: {
-    port: 7105,
+    port: 5173,
     host: "0.0.0.0",
     cors: true,
     proxy: {

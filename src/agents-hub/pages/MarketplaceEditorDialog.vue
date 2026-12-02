@@ -47,6 +47,9 @@ const TYPE_FIELDS: Record<MarketplaceType, FieldDef[]> = {
     { key: 'accessKey', label: 'Access Key', placeholder: 'optional' },
     { key: 'secretKey', label: 'Secret Key', placeholder: 'optional', secret: true },
   ],
+  // For the "local" type the field section is replaced by a file picker (see template);
+  // no text fields are used.
+  local: [],
 };
 
 const props = defineProps<{
@@ -77,6 +80,12 @@ const saving = ref(false);
 const testing = ref(false);
 const testResult = ref<TestConnectionResult | null>(null);
 const error = ref<string | null>(null);
+const localFile = ref<File | null>(null);
+
+function onLocalFileChange(e: Event) {
+  const target = e.target as HTMLInputElement;
+  localFile.value = target.files && target.files[0] ? target.files[0] : null;
+}
 
 const fields = computed(() => TYPE_FIELDS[type.value]);
 
@@ -95,10 +104,24 @@ function buildRequest(): MarketplaceWriteRequest {
   return { id: id.value.trim(), type: type.value, properties: trimmedProps };
 }
 
+function isLocal(): boolean {
+  return type.value === 'local';
+}
+
 function validate(req: MarketplaceWriteRequest): string | null {
   if (!req.id) return 'ID is required.';
   if (!/^[A-Za-z0-9._-]+$/.test(req.id)) {
     return 'ID may only contain letters, digits, dots, underscores, and hyphens.';
+  }
+  if (!req.id || req.id === '.' || req.id === '..') {
+    return 'ID must not be "." or "..".';
+  }
+  if (req.type === 'local') {
+    if (!localFile.value) return 'Please select a .zip bundle to upload.';
+    if (!localFile.value.name.toLowerCase().endsWith('.zip')) {
+      return 'Please select a .zip file.';
+    }
+    return null;
   }
   for (const f of fields.value) {
     if (f.required && !req.properties[f.key]) {
@@ -138,12 +161,22 @@ async function handleSave() {
   }
   saving.value = true;
   try {
-    if (isEdit.value) {
+    if (req.type === 'local' && localFile.value) {
+      // local marketplaces are driven by the uploaded zip, not by properties — the row's
+      // {sha256, sizeBytes, skillCount, uploadedAt, zipName} are computed server-side.
+      await api.uploadLocalMarketplace(
+        req.id,
+        localFile.value,
+        isEdit.value ? { overwrite: true } : undefined,
+      );
+      emit('saved', { ...req, properties: {} });
+    } else if (isEdit.value) {
       await api.updateMarketplace(req.id, req);
+      emit('saved', req);
     } else {
       await api.createMarketplace(req);
+      emit('saved', req);
     }
-    emit('saved', req);
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
@@ -190,7 +223,24 @@ async function handleSave() {
           >
             <option value="git">git</option>
             <option value="nacos">nacos</option>
+            <option value="local">local (本地上传)</option>
           </select>
+        </div>
+
+        <div v-if="isLocal()" class="mt-1">
+          <label class="block mb-1 text-[11.5px] font-semibold uppercase tracking-wider text-[#9ca3af]">
+            技能市场包 (.zip)
+          </label>
+          <input
+            type="file"
+            accept=".zip"
+            @change="onLocalFileChange"
+            class="w-full px-2.5 py-2 bg-[#111827] border border-[#2d3a4d] rounded-lg text-[12.5px] text-[#cbd5e1] file:mr-3 file:rounded file:border-0 file:bg-[#1a2332] file:px-2.5 file:py-1 file:text-[11.5px] file:font-semibold file:text-[#93c5fd] hover:border-[#3d4d64]"
+          />
+          <div class="text-[11px] text-[#6b7280] mt-1">
+            支持单个技能目录或技能仓库目录打包的
+            {{ isEdit ? 'zip（重新上传将覆盖原内容）' : 'zip' }}
+          </div>
         </div>
 
         <div v-for="f in fields" :key="f.key">
@@ -239,6 +289,7 @@ async function handleSave() {
 
       <div class="flex justify-between items-center mt-5 gap-2">
         <button
+          v-if="!isLocal()"
           :disabled="testing || saving"
           class="px-4 py-2 rounded-lg border border-[#2d3a4d] bg-[#111827] text-[#cbd5e1] text-[13px] font-medium cursor-pointer hover:border-[#3d4d64] disabled:opacity-50"
           @click="handleTest"

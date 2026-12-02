@@ -9,6 +9,7 @@
 import { ref, computed, watch, onMounted } from 'vue';
 import * as api from '../api';
 import type { WorkspaceSkillInfo, WorkspaceSkillDetail } from '../types';
+import SkillResourceTree from '../components/SkillResourceTree.vue';
 
 const props = defineProps<{
   agentId: string;
@@ -31,10 +32,6 @@ const busy = ref(false);
 const selectedSkill = computed(
   () => skills.value.find((s) => s.dirName === selectedDir.value) ?? null,
 );
-const resourceList = computed(() => {
-  if (!detail.value || !detail.value.resources) return [];
-  return Object.keys(detail.value.resources).sort();
-});
 
 async function refreshList() {
   if (!props.agentId) return;
@@ -104,12 +101,9 @@ async function handleSave() {
 
 async function handleDelete() {
   if (!selectedDir.value) return;
-  // Phrase the confirmation by origin so users understand the local impact:
-  // marketplace skills get the "卸载" language they're used to, custom skills
-  // are framed as a delete.
   const isMarketplace = selectedSkill.value?.origin === 'marketplace';
   const verb = isMarketplace ? '卸载' : '删除';
-  if (!window.confirm(`${verb}技能 “${selectedDir.value}”？将移除整个目录。`)) return;
+  if (!window.confirm(`${verb}技能 "${selectedDir.value}"？将移除整个目录。`)) return;
   busy.value = true;
   error.value = null;
   try {
@@ -123,6 +117,18 @@ async function handleDelete() {
     busy.value = false;
   }
 }
+
+// Tree emits SKILL.md save — route to the same upsert path as the old textarea
+function onTreeSkillMdSaved(content: string) {
+  draft.value = content;
+  if (detail.value) detail.value = { ...detail.value, markdown: content };
+  // Trigger the standard save (no dirty check since content already matches)
+  handleSave();
+}
+
+function onTreeSaved(_path: string) {
+  // Resource saved via tree — no local cache to update
+}
 </script>
 
 <template>
@@ -133,22 +139,22 @@ async function handleDelete() {
         <span class="text-[12.5px] font-semibold text-white">
           已安装技能 ({{ skills.length }})
         </span>
-        <button
-          type="button"
-          :disabled="busy"
-          class="px-3.5 py-1.5 rounded-lg border border-[#3d4d64] bg-[#1a2332] text-[#93c5fd] text-[12.5px] font-semibold hover:bg-[#253141] disabled:opacity-50 transition-colors"
-          @click="emit('request-browse')"
-        >
-          + 安装
-        </button>
+        <div class="flex items-center gap-1.5">
+          <button
+            type="button"
+            :disabled="busy"
+            class="px-3.5 py-1.5 rounded-lg border border-[#3d4d64] bg-[#1a2332] text-[#93c5fd] text-[12.5px] font-semibold hover:bg-[#253141] disabled:opacity-50 transition-colors"
+            @click="emit('request-browse')"
+          >
+            + 安装
+          </button>
+        </div>
       </div>
 
       <div class="flex-1 min-h-0 overflow-y-auto">
         <div v-if="skills.length === 0" class="p-4 text-[12.5px] text-[#6b7280]">
           <div class="font-semibold text-[#cbd5e1] mb-1.5">还没有技能。</div>
-          点击 <b class="text-[#cbd5e1]">+ 安装</b> 从技能市场拉取，或通过工作区文件树手动编写
-          <code class="text-[#93c5fd]">workspace/skills/&lt;name&gt;/SKILL.md</code>
-          —— 两者都会显示在这里。
+          点击 <b class="text-[#cbd5e1]">+ 安装</b> 从技能市场拉取，或在「智能体设置 → 技能」勾选中央技能仓库的技能后刷新即可。
         </div>
 
         <div
@@ -166,8 +172,6 @@ async function handleDelete() {
             <div class="text-[13px] font-semibold text-white flex-1 min-w-0 truncate">
               {{ s.name || s.dirName }}
             </div>
-            <!-- Origin badge. The same visual slot is reused regardless of origin so
-                 list items stay aligned. -->
             <span
               v-if="s.marketplace?.repoType"
               :title="s.marketplace.repoLocation"
@@ -201,14 +205,14 @@ async function handleDelete() {
       </div>
     </div>
 
-    <!-- ---------- detail: SKILL.md editor ---------- -->
+    <!-- ---------- detail: tree widget ---------- -->
     <div class="flex-1 flex flex-col min-w-0 min-h-0 bg-[#0a0e17]">
       <div v-if="!selectedDir" class="p-6 text-[#6b7280] text-[12.5px]">选择一个技能以查看或编辑。</div>
       <div v-else-if="!detail" class="p-6 text-[#6b7280] text-[12.5px]">加载中…</div>
 
       <template v-else>
         <div class="px-[18px] py-3 border-b border-[#2d3a4d] bg-[#111827] flex items-center gap-2.5">
-          <span class="text-[13px] font-semibold text-white">{{ selectedDir }}/SKILL.md</span>
+          <span class="text-[13px] font-semibold text-white flex-1 min-w-0 truncate">{{ selectedDir }}</span>
 
           <span
             v-if="selectedSkill?.marketplace"
@@ -222,33 +226,17 @@ async function handleDelete() {
                 selectedSkill.marketplace.originalName !== selectedDir
               "
             >
-              （原名：{{ selectedSkill.marketplace.originalName }}）
-            </template>
+              （原名：{{ selectedSkill.marketplace.originalName }}）</template
+            >
           </span>
           <span
             v-else-if="selectedSkill"
             class="text-[11.5px] text-[#9ca3af]"
             title="直接在此工作区中编写（无市场来源）"
           >
-            · <b class="text-[#cbd5e1]">custom</b>
-          </span>
-
-          <span class="flex-1"></span>
-          <span v-if="dirty" class="text-[11.5px] text-[#f59e0b]">未保存</span>
-
-          <button
-            type="button"
-            :disabled="!dirty || busy"
-            class="px-3.5 py-1.5 rounded-lg text-[12.5px] font-semibold border transition-colors"
-            :class="
-              dirty && !busy
-                ? 'border-[#3b82f6] bg-[rgba(59,130,246,0.12)] text-[#93c5fd] hover:bg-[rgba(59,130,246,0.2)]'
-                : 'border-[#2d3a4d] bg-[#1a2332] text-[#6b7280] cursor-not-allowed'
-            "
-            @click="handleSave"
+            · <b class="text-[#cbd5e1]">custom</b></span
           >
-            保存
-          </button>
+
           <button
             type="button"
             :disabled="busy"
@@ -259,23 +247,16 @@ async function handleDelete() {
           </button>
         </div>
 
-        <textarea
-          :value="draft"
-          spellcheck="false"
-          class="flex-1 min-h-0 p-4 font-mono text-[12.5px] leading-relaxed bg-[#111827] text-[#cbd5e1] border-none outline-none resize-none"
-          @input="onDraftInput(($event.target as HTMLTextAreaElement).value)"
-        ></textarea>
-
-        <div
-          v-if="resourceList.length > 0"
-          class="border-t border-[#2d3a4d] bg-[#1a2332] px-4 py-2.5 max-h-[140px] overflow-y-auto"
-        >
-          <div class="text-[11px] font-semibold text-[#9ca3af] mb-1.5 uppercase tracking-wider">
-            资源 ({{ resourceList.length }})
-          </div>
-          <div v-for="r in resourceList" :key="r" class="font-mono text-[12px] text-[#cbd5e1] py-0.5">
-            {{ r }}
-          </div>
+        <div class="flex-1 min-h-0">
+          <SkillResourceTree
+            :resources="detail.resources ?? []"
+            :markdown="detail.markdown ?? ''"
+            source-kind="workspace"
+            :agent-id="props.agentId"
+            :skill-name="selectedDir"
+            @skill-md-saved="onTreeSkillMdSaved($event)"
+            @saved="onTreeSaved($event)"
+          />
         </div>
       </template>
 

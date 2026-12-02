@@ -1,4 +1,4 @@
-FROM nginx:1.31.3
+FROM nginx:1.31.9-alpine
 
 # 后端完整地址,部署时通过 -e BACKEND_URL=... 覆盖
 ENV BACKEND_API_URL=http://localhost:8080

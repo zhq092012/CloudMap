@@ -43,6 +43,16 @@ const routes = [
         name: "KnowledgeBase",
         component: () => import("@/pages/KnowledgeBase.vue"),
       },
+      {
+        path: "skills-repo",
+        name: "SkillRepo",
+        component: () => import("@/pages/SkillRepo.vue"),
+      },
+      {
+        path: "skills-repo/:id",
+        name: "SkillRepoDetail",
+        component: () => import("@/pages/SkillRepoDetail.vue"),
+      },
       // ----- agents-hub (ported from agentbuilder-main) -----
       ...agentHubRoutes,
     ],

@@ -54,6 +54,9 @@ import type {
   KbDocument,
   KbSearchHit,
   KbSearchResponse,
+  SkillSummary,
+  SkillDetail,
+  SkillResourceInfo,
 } from '../types';
 
 const TOKEN_KEY = 'claw_token';
@@ -687,6 +690,30 @@ export async function deleteMarketplace(id: string): Promise<void> {
   });
   if (!res.ok && res.status !== 204) throw await readError(res, 'Failed to delete marketplace');
 }
+/**
+ * Uploads a local (uploaded-bundle) skill marketplace: a `zip` part carrying the raw bundle +
+ * `id`/`overwrite` form fields. Auth header only — the browser sets the multipart boundary.
+ *
+ * <p>`overwrite: true` replaces an existing `local` marketplace at `id` (re-uploads the bundle
+ * with a new sha; replicas self-heal to the new bytes on next access).
+ */
+export async function uploadLocalMarketplace(
+  id: string,
+  file: File,
+  opts?: { overwrite?: boolean },
+): Promise<MarketplaceSummary> {
+  const fd = new FormData();
+  fd.append('zip', file);
+  fd.append('id', id);
+  fd.append('overwrite', String(Boolean(opts?.overwrite)));
+  const res = await fetch(`${MP_BASE}/upload`, {
+    method: 'POST',
+    headers: authHeaders(), // no Content-Type — browser sets the multipart boundary
+    body: fd,
+  });
+  if (!res.ok) throw await readError(res, 'Failed to upload local marketplace');
+  return res.json();
+}
 export async function testMarketplaceTransient(
   req: MarketplaceWriteRequest,
 ): Promise<TestConnectionResult> {
@@ -955,6 +982,67 @@ export async function searchKnowledgeBase(kbId: string, query: string, limit?: n
   if (res.status === 503) return { hits: [], parent: null };
   if (!res.ok) throw new Error('Search failed');
   return res.json();
+}
+
+// ===================== 中央技能仓库 (skill-repos) =====================
+// mirror /api/knowledge-bases 函数族；后端 DTO list 用 `rowId`（数字），前端 SkillSummary.id 是 string。
+// 503（模块禁用）→ list 返回 []（mirror listKnowledgeBases），其它端点抛错。
+
+export async function listSkillRepos(): Promise<SkillSummary[]> {
+  const res = await fetch('/api/skill-repos', { headers: authHeaders() });
+  if (res.status === 503) return []; // module disabled
+  if (!res.ok) throw new Error('Failed to load skills');
+  const raw: Array<{ rowId: number; name: string; description?: string; origin: string; resourceCount: number; createdAt: number; updatedAt: number }> = await res.json();
+  return raw.map(s => ({ ...s, id: String(s.rowId) }));
+}
+
+export async function createSkillRepo(name: string, description?: string): Promise<SkillSummary> {
+  const res = await fetch('/api/skill-repos', {
+    method: 'POST',
+    headers: jsonHeaders(),
+    body: JSON.stringify({ name, description }),
+  });
+  if (!res.ok) { const msg = await res.text().catch(() => `${res.status}`); throw new Error(msg); }
+  const s = await res.json() as { rowId: number; name: string; description?: string; origin: string; resourceCount: number; createdAt: number; updatedAt: number };
+  return { ...s, id: String(s.rowId) };
+}
+
+export async function getSkillRepo(id: string): Promise<SkillDetail> {
+  const res = await fetch(`/api/skill-repos/${encodeURIComponent(id)}`, { headers: authHeaders() });
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    // Encode the status code into the message so callers can tell 404 (not found)
+    // apart from other HTTP errors (5xx, network text body, etc.). The body is
+    // often empty or JSON on 404, so the numeric status is the only reliable
+    // signal from this layer.
+    const msg = body ? `${res.status} ${body}` : `${res.status}`;
+    throw new Error(msg);
+  }
+  return res.json();
+}
+
+export async function importSkillIntoRepo(file: File, overwrite = false): Promise<SkillDetail> {
+  const fd = new FormData();
+  fd.append('file', file);
+  const res = await fetch(`/api/skill-repos/import?overwrite=${overwrite}`, {
+    method: 'POST',
+    headers: authHeaders(), // no Content-Type — browser sets multipart boundary
+    body: fd,
+  });
+  if (!res.ok) { const msg = await res.text().catch(() => `${res.status}`); throw new Error(msg); }
+  return res.json();
+}
+
+export async function deleteSkillRepo(id: string): Promise<void> {
+  const res = await fetch(`/api/skill-repos/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: authHeaders(),
+  });
+  if (!res.ok) {
+    const msg = await res.text().catch(() => `${res.status}`);
+    // 409 = 被 agent 引用（后端含引用数）；透出后端 message（含引用 agent 数）
+    throw new Error(`Failed to delete skill: ${msg}`);
+  }
 }
 
 // ===================== templates =====================
