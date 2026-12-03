@@ -4,14 +4,16 @@
 // Browse marketplaces bound to this host, expand to list their skills, preview a
 // SKILL.md, and install into this agent's workspace/skills/.
 // ============================================================
-import { ref, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import * as api from '../api';
 import type {
   MarketplaceSummary,
   MarketSkillBrief,
   MarketSkillDetail,
   MarketplaceInstallRequest,
+  SkillResourceInfo,
 } from '../types';
+import SkillResourceTree from '../components/SkillResourceTree.vue';
 
 const props = defineProps<{
   /** When omitted, install buttons are hidden — browse-only mode. */
@@ -26,7 +28,7 @@ interface MpState {
   loading: boolean;
   loaded: boolean;
   error: string | null;
-  skills: MarketSkillBrief[];
+  skills: (MarketSkillBrief & { rowId?: string })[];
 }
 
 const marketplaces = ref<MarketplaceSummary[]>([]);
@@ -34,15 +36,61 @@ const topError = ref<string | null>(null);
 const openId = ref<string | null>(null);
 const mpState = ref<Record<string, MpState>>({});
 const previewing = ref<MarketSkillDetail | null>(null);
+const previewRowId = ref<string | null>(null);
 const installing = ref<string | null>(null);
 
+/** Convert MarketSkillDetail.resources (Record<string,string>) → SkillResourceInfo[] for the tree. */
+const previewResources = computed<SkillResourceInfo[]>(() => {
+  if (!previewing.value || !previewing.value.resources) return [];
+  const out: SkillResourceInfo[] = [];
+  for (const [path, value] of Object.entries(previewing.value.resources)) {
+    // Market resources are base64-encoded at the producer (T9 convention).
+    // We only need path + isText for the tree; size is approximate (post-decode).
+    const isBinary = value.startsWith('base64:');
+    out.push({ path, size: 0, isText: !isBinary });
+  }
+  out.sort((a, b) => a.path.localeCompare(b.path));
+  return out;
+});
+
 async function loadMarketplaces() {
+  // 数据源：中央技能仓库（/api/skill-repos）—— 技能统一在此维护，"技能市场"tab 直接浏览并安装。
+  //
+  // 关键映射：把中央仓库的所有 skill 归到**一张固定的 "local" 市场卡片**下。原因：
+  //   后端 /api/marketplaces/{id}/skills、/api/marketplaces/{id}/skills/{name}、以及
+  //   /api/agents/{id}/skills/workspace/marketplace-install 都对 id=="local" 做 short-circuit，
+  //   直接读中央 skill repo（list()/get(rowId)/getLocal(name)）。如果这里把 mp.id 设成
+  //   rowId（"2"/"3"），preview/install 会拿错 id 去查"未登记市场" → 404。
+  //   固定 "local" 后，preview/install 的 marketplaceId 都命中 local 分支，中央 skill 可预览可安装。
+  //   技能行的技能名用真实的 sk.name（find-skills / self-improving-agent），install 时
+  //   skillName 即该名，local 分支按 name 查 rowId 取详情 —— name 才是跨系统稳定的 key。
   try {
-    const list = await api.listMarketplaces();
-    marketplaces.value = list;
+    const list = await api.listSkillRepos();
     topError.value = null;
-    // Only set the default on initial load / explicit refresh.
-    if (list.length > 0 && openId.value == null) openId.value = list[0].id;
+    if (list.length === 0) {
+      marketplaces.value = [];
+      return;
+    }
+    marketplaces.value = [
+      { id: 'local', type: 'local' as const, properties: {} as Record<string, unknown> },
+    ];
+    mpState.value = {
+      ...mpState.value,
+      local: {
+        loading: false,
+        loaded: true,
+        error: null,
+        skills: list
+          .filter((sk) => sk.name !== 'local')
+          .map((sk) => ({
+            name: sk.name,
+            description: sk.description ?? undefined,
+            version: undefined,
+            rowId: sk.id,
+          })),
+      },
+    };
+    if (openId.value == null) openId.value = 'local';
   } catch (e) {
     topError.value = (e as Error).message;
   }
@@ -50,6 +98,8 @@ async function loadMarketplaces() {
 
 async function ensureLoaded(id: string, force = false) {
   const st = mpState.value[id];
+  // Central技能由 loadMarketplaces() 已预填（"local" 卡片 loaded=true），展开/收起不重复拉；
+  // 仅当 state 未填/显式 force 时，走 /marketplaces/{id}/skills 真正拉一层。
   if (!force && (st?.loaded || st?.loading)) return;
   mpState.value = {
     ...mpState.value,
@@ -93,6 +143,8 @@ function badgeClass(type: string): string {
   const t = type.toLowerCase();
   if (t === 'git') return 'bg-[#f59e0b]/10 text-[#f59e0b] border border-[#f59e0b]/40';
   if (t === 'nacos') return 'bg-[#10b981]/10 text-[#10b981] border border-[#10b981]/40';
+  if (t === 'local')
+    return 'bg-[#e0f2fe]/10 text-[#0369a1] border border-[#bae6fd]/40';
   return 'bg-[#6b7280]/10 text-[#cbd5e1] border border-[#2d3a4d]';
 }
 
@@ -123,9 +175,10 @@ async function handleInstall(marketplaceId: string, skillName: string) {
   }
 }
 
-async function handlePreview(marketplaceId: string, skillName: string) {
+async function handlePreview(marketplaceId: string, skillName: string, rowId?: string) {
   try {
     previewing.value = await api.getMarketplaceSkill(marketplaceId, skillName);
+    previewRowId.value = rowId ?? null;
   } catch (e) {
     window.alert(`预览失败：${(e as Error).message}`);
   }
@@ -133,29 +186,30 @@ async function handlePreview(marketplaceId: string, skillName: string) {
 </script>
 
 <template>
-  <div class="p-[18px] flex flex-col gap-3.5 h-full overflow-y-auto bg-[#0a0e17]">
-    <div class="text-[11.5px] text-[#9ca3af]">技能市场在本机所有智能体之间共享。</div>
+  <div class="p-[18px] flex flex-col gap-3.5 h-full min-h-0 bg-[#0a0e17]">
+    <div class="flex-none text-[11.5px] text-[#9ca3af]">浏览中央技能仓库 (<code>/skills-repo</code>) 中的 skill，安装到本智能体工作区</div>
 
     <div
       v-if="topError"
-      class="p-3 rounded-lg bg-[#ef4444]/10 border border-[#ef4444]/40 text-[#ef4444] text-[12.5px]"
+      class="flex-none p-3 rounded-lg bg-[#ef4444]/10 border border-[#ef4444]/40 text-[#ef4444] text-[12.5px]"
     >
       {{ topError }}
     </div>
 
     <div
       v-if="!topError && marketplaces.length === 0"
-      class="p-[18px] bg-[#1a2332] border border-dashed border-[#2d3a4d] rounded-lg text-[#9ca3af] text-[13px]"
+      class="flex-none p-[18px] bg-[#1a2332] border border-dashed border-[#2d3a4d] rounded-lg text-[#9ca3af] text-[13px]"
     >
-      <div class="font-semibold mb-1.5 text-white">尚未配置任何技能市场。</div>
-      前往「我的技能市场」页面注册一个 git 仓库或 Nacos 命名空间，即可在此浏览并安装其技能。
+      <div class="font-semibold mb-1.5 text-white">中央技能仓库为空</div>
+      前往「技能仓库」(<code>/skills-repo</code>) 页面导入一个 skill，此处即可浏览并安装到工作区。
     </div>
 
-    <!-- ---------- marketplace cards ---------- -->
+    <!-- ---------- marketplace cards (flex-1 scroller, matches working workspace-tab pattern) ---------- -->
+    <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-3.5 pr-1">
     <div
       v-for="mp in marketplaces"
       :key="mp.id"
-      class="bg-[#1a2332] border border-[#2d3a4d] rounded-lg overflow-hidden"
+      class="flex-none bg-[#1a2332] border border-[#2d3a4d] rounded-lg overflow-hidden"
     >
       <div
         class="px-[18px] py-[14px] flex items-center gap-3 cursor-pointer"
@@ -219,7 +273,7 @@ async function handlePreview(marketplaceId: string, skillName: string) {
           <button
             type="button"
             class="px-3 py-1.5 rounded-lg border border-[#2d3a4d] bg-[#111827] text-[#cbd5e1] text-[12px] font-medium hover:border-[#3d4d64] transition-colors"
-            @click="handlePreview(mp.id, s.name)"
+            @click="handlePreview(mp.id, s.name, s.rowId)"
           >
             预览
           </button>
@@ -235,6 +289,7 @@ async function handlePreview(marketplaceId: string, skillName: string) {
           </button>
         </div>
       </div>
+    </div>
     </div>
 
     <!-- ---------- preview modal ---------- -->
@@ -260,21 +315,13 @@ async function handlePreview(marketplaceId: string, skillName: string) {
         <div v-if="previewing.description" class="text-[12.5px] text-[#9ca3af] mb-3">
           {{ previewing.description }}
         </div>
-        <pre
-          class="bg-[#0a0e17] text-[#cbd5e1] p-3.5 rounded-lg text-[11.5px] leading-relaxed overflow-auto max-h-[50vh] whitespace-pre-wrap"
-          >{{ previewing.markdown }}</pre
-        >
-        <div v-if="Object.keys(previewing.resources ?? {}).length > 0" class="mt-3.5">
-          <div class="text-[11px] font-bold text-[#9ca3af] uppercase tracking-wider mb-2">
-            资源
-          </div>
-          <div
-            v-for="k in Object.keys(previewing.resources)"
-            :key="k"
-            class="font-mono text-[11.5px] text-[#cbd5e1] py-0.5"
-          >
-            {{ k }}
-          </div>
+        <div class="bg-[#0a0e17] rounded-lg overflow-hidden" style="min-height: 320px">
+          <SkillResourceTree
+            :resources="previewResources"
+            :markdown="previewing.markdown"
+            source-kind="preview"
+            :skill-row-id="previewRowId ?? undefined"
+          />
         </div>
       </div>
     </div>

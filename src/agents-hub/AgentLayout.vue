@@ -72,13 +72,10 @@ function tierImplies(have: ShareTier | null, need: TierMin): boolean {
 
 const TABS: { key: string; label: string; icon: string; minTier: TierMin; routeName: string }[] = [
   { key: 'chat', label: '对话', icon: '💬', minTier: 'RUN', routeName: 'AgentHubChat' },
-  { key: 'workspace', label: '工作区', icon: '📁', minTier: 'RUN', routeName: 'AgentHubWorkspace' },
   { key: 'skills', label: '技能', icon: '🧩', minTier: 'RUN', routeName: 'AgentHubSkills' },
   { key: 'tools', label: '工具', icon: '🛠️', minTier: 'RUN', routeName: 'AgentHubTools' },
   { key: 'subagents', label: '子智能体', icon: '🤝', minTier: 'RUN', routeName: 'AgentHubSubagents' },
   { key: 'sessions', label: '会话', icon: '📋', minTier: 'EDIT', routeName: 'AgentHubSessions' },
-  { key: 'channels', label: '渠道', icon: '📡', minTier: 'RUN', routeName: 'AgentHubAgentChannels' },
-  { key: 'activity', label: '活动', icon: '🕒', minTier: 'RUN', routeName: 'AgentHubActivity' },
   { key: 'settings', label: '设置', icon: '⚙️', minTier: 'RUN', routeName: 'AgentHubSettings' },
 ];
 

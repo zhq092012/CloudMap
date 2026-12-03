@@ -81,10 +81,11 @@ function describeLocation(mp: MarketplaceSummary): string {
 }
 
 function badgeClass(type: string): string {
-  if (type.toLowerCase() === 'git')
-    return 'bg-[#f59e0b]/10 text-[#f59e0b] border border-[#f59e0b]/40';
-  if (type.toLowerCase() === 'nacos')
-    return 'bg-[#10b981]/10 text-[#10b981] border border-[#10b981]/40';
+  const t = type.toLowerCase();
+  if (t === 'git') return 'bg-[#f59e0b]/10 text-[#f59e0b] border border-[#f59e0b]/40';
+  if (t === 'nacos') return 'bg-[#10b981]/10 text-[#10b981] border border-[#10b981]/40';
+  if (t === 'local')
+    return 'bg-[#e0f2fe]/10 text-[#0369a1] border border-[#bae6fd]/40';
   return 'bg-[#6b7280]/10 text-[#cbd5e1] border border-[#2d3a4d]';
 }
 

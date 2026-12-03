@@ -34,6 +34,7 @@ export interface AgentDefinition {
   tags?: string[];
   status?: string;
   knowledgeBaseIds?: string[];
+  skillIds?: string[];
 }
 
 export interface AgentDraft {
@@ -57,6 +58,7 @@ export interface AgentCreateRequest {
   category?: string;
   tags?: string[];
   knowledgeBaseIds?: string[];
+  skillIds?: string[];
 }
 
 // ---- knowledge base ----
@@ -80,6 +82,32 @@ export interface KbDocument {
   errorMsg?: string;
   createdAt: number;
   updatedAt: number;
+}
+
+// 中央技能仓库（mirror KbSummary/KbDocument 形状；id = 后端 builder_skill.row_id 字符串）
+export interface SkillSummary {
+  id: string;
+  name: string;
+  description?: string;
+  origin: string;
+  resourceCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SkillResourceInfo {
+  path: string;
+  size: number;
+  isText: boolean;
+}
+
+export interface SkillDetail {
+  id: string;
+  name: string;
+  description?: string;
+  origin: string;
+  markdown: string;
+  resources: SkillResourceInfo[];
 }
 
 export interface KbSearchHit {
@@ -206,11 +234,18 @@ export interface WorkspaceSkillDetail {
   name: string;
   description?: string;
   markdown: string;
-  resources: Record<string, string>;
+  resources: SkillResourceInfo[];
 }
 export interface InstallResult {
   status: 'installed' | 'conflict';
   conflictName?: string;
+  installed?: WorkspaceSkillInfo;
+}
+export interface SkillImportResult {
+  // conflict = 409 (a same-named skill already exists); rejected = 400 (bundle extension /
+  // malformed); installed = 200.
+  status: 'installed' | 'conflict' | 'rejected';
+  message?: string;
   installed?: WorkspaceSkillInfo;
 }
 export interface MarketplaceInstallRequest {
@@ -363,7 +398,7 @@ export interface ChannelUpsertRequest {
 }
 
 // ---- marketplaces ----
-export type MarketplaceType = 'git' | 'nacos';
+export type MarketplaceType = 'git' | 'nacos' | 'local';
 export interface MarketplaceSummary {
   id: string;
   type: MarketplaceType;

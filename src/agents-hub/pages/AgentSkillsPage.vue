@@ -31,8 +31,9 @@ function bumpRefresh() {
   <div v-else class="sk-page">
     <!-- help banner -->
     <div class="sk-banner">
-      从绑定的技能市场（git / nacos）安装到该智能体
-      <code>workspace/skills/</code> 目录下的技能。切换到 <b>技能市场</b> 标签浏览可安装的内容。
+      技能统一在「技能仓库」(<code>/skills-repo</code>) 集中导入与维护；在本智能体「设置 → 技能」勾选后，
+      所选技能以只读方式挂载到此处的
+      <code>workspace/skills/</code>。切换到 <b>技能市场</b> 标签可浏览并安装市场技能。
     </div>
 
     <!-- tabs -->
@@ -153,5 +154,6 @@ function bumpRefresh() {
 .sk-body {
   flex: 1;
   min-height: 0;
+  overflow: hidden;
 }
 </style>
