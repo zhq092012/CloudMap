@@ -2,7 +2,55 @@
  * 战场管理 Mock 数据。
  * 后期替换为 API：GET/POST/PATCH /api/v1/battlefields（路径待后端确认）。
  */
-import type { Battlefield } from "@/types/battlefieldManagement";
+import type {
+  Battlefield,
+  LongTermTheme,
+  OperationalStrategy,
+} from "@/types/battlefieldManagement";
+
+/** Mock 主题扩展字段默认值（列表行未展示字段） */
+function themeExtras(
+  partial: Partial<
+    Pick<
+      LongTermTheme,
+      | "purpose"
+      | "keyFocus"
+      | "relatedKeywords"
+      | "themeKind"
+      | "phase"
+      | "observationWindowHours"
+      | "scopeDisplayLabel"
+      | "initialStatusLabel"
+    >
+  > = {},
+): Pick<
+  LongTermTheme,
+  | "purpose"
+  | "keyFocus"
+  | "relatedKeywords"
+  | "themeKind"
+  | "phase"
+  | "observationWindowHours"
+  | "scopeDisplayLabel"
+  | "initialStatusLabel"
+> {
+  return {
+    purpose: partial.purpose ?? "",
+    keyFocus: partial.keyFocus ?? [],
+    relatedKeywords: partial.relatedKeywords ?? [],
+    themeKind: partial.themeKind ?? "long_situational_topic",
+    phase: partial.phase ?? "data_pending",
+    observationWindowHours: partial.observationWindowHours ?? 24,
+    scopeDisplayLabel: partial.scopeDisplayLabel ?? "战场关注区",
+    initialStatusLabel: partial.initialStatusLabel ?? "草稿",
+  };
+}
+
+const DEFAULT_OPERATIONAL_STRATEGY: OperationalStrategy = {
+  observationWindowHours: 24,
+  updateIntervalMinutes: 60,
+  assistanceMode: "analysis_human_confirm",
+};
 
 const DEFAULT_ANALYSIS_CONFIG: Battlefield["analysisDataConfig"] = {
   capabilities: [
@@ -38,6 +86,7 @@ export function createInitialBattlefieldsMock(): Battlefield[] {
     {
       id: "bf-middle-east",
       name: "中东战场",
+      overviewDescription: "持续关注中东主要冲突及区域态势",
       owner: "区域管理员",
       versionLabel: "v3",
       publishStatus: "published",
@@ -48,10 +97,14 @@ export function createInitialBattlefieldsMock(): Battlefield[] {
         crs: "WGS84",
         bbox: { south: 12, west: 24, north: 42, east: 65 },
       },
-      focusContent: ["伊朗", "以色列", "红海", "霍尔木兹海峡"],
+      focusContent: {
+        keywords: ["海上安全", "通航公告", "航道", "港口状态"],
+        excludes: [],
+      },
       operationalStrategy: {
-        monitoringWindow: "近24小时",
-        updateFrequency: "每30分钟",
+        observationWindowHours: 24,
+        updateIntervalMinutes: 30,
+        assistanceMode: "analysis_human_confirm",
       },
       analysisDataConfig: structuredClone(DEFAULT_ANALYSIS_CONFIG),
       themes: [
@@ -61,6 +114,11 @@ export function createInitialBattlefieldsMock(): Battlefield[] {
           status: "active",
           participants: "多国海军, 胡塞武装",
           progressNotes: "持续监控航道 AIS 异常。",
+          ...themeExtras({
+            purpose: "航道安全与通航异常持续观察",
+            keyFocus: ["AIS", "商船绕航"],
+            scopeDisplayLabel: "中东关注区",
+          }),
         },
         {
           id: "theme-me-2",
@@ -68,12 +126,14 @@ export function createInitialBattlefieldsMock(): Battlefield[] {
           status: "active",
           participants: "伊朗, 以色列, 美国",
           progressNotes: "",
+          ...themeExtras({ scopeDisplayLabel: "中东关注区", phase: "active_tracking" }),
         },
       ],
     },
     {
       id: "bf-ru-ua",
       name: "俄乌战场",
+      overviewDescription: "俄乌冲突的持续态势跟踪",
       owner: "区域管理员",
       versionLabel: "v2",
       publishStatus: "draft",
@@ -84,11 +144,11 @@ export function createInitialBattlefieldsMock(): Battlefield[] {
         crs: "WGS84",
         bbox: { south: 44, west: 22, north: 56, east: 40 },
       },
-      focusContent: ["俄罗斯", "乌克兰", "黑海", "克里米亚"],
-      operationalStrategy: {
-        monitoringWindow: "近24小时",
-        updateFrequency: "每60分钟",
+      focusContent: {
+        keywords: ["航道", "港口状态", "港口公告", "设施维护", "状态订正"],
+        excludes: [],
       },
+      operationalStrategy: { ...DEFAULT_OPERATIONAL_STRATEGY },
       analysisDataConfig: structuredClone(DEFAULT_ANALYSIS_CONFIG),
       themes: [
         {
@@ -97,12 +157,14 @@ export function createInitialBattlefieldsMock(): Battlefield[] {
           status: "archived",
           participants: "俄罗斯, 乌克兰",
           progressNotes: "已转入归档观察。",
+          ...themeExtras({ scopeDisplayLabel: "俄乌关注区", phase: "active_tracking" }),
         },
       ],
     },
     {
       id: "bf-apac",
       name: "亚太战场",
+      overviewDescription: "亚太海上安全态势的长期观察",
       owner: "亚太值班员",
       versionLabel: "v1",
       publishStatus: "published",
@@ -113,19 +175,28 @@ export function createInitialBattlefieldsMock(): Battlefield[] {
         crs: "WGS84",
         bbox: { south: -10, west: 95, north: 45, east: 145 },
       },
-      focusContent: ["南海", "台海", "朝鲜半岛"],
+      focusContent: {
+        keywords: ["南海", "台海", "朝鲜半岛"],
+        excludes: ["民用渔业"],
+      },
       operationalStrategy: {
-        monitoringWindow: "近48小时",
-        updateFrequency: "每120分钟",
+        observationWindowHours: 48,
+        updateIntervalMinutes: 120,
+        assistanceMode: "analysis_human_confirm",
       },
       analysisDataConfig: structuredClone(DEFAULT_ANALYSIS_CONFIG),
       themes: [
         {
           id: "theme-apac-1",
-          name: "西太平洋演习常态化",
+          name: "亚太海上安全态势",
           status: "active",
-          participants: "美国, 日本, 中国",
+          participants: "",
           progressNotes: "",
+          ...themeExtras({
+            purpose: "长期态势观察；不预设发生特定军事冲突",
+            scopeDisplayLabel: "亚太关注区",
+            observationWindowHours: 24,
+          }),
         },
       ],
     },

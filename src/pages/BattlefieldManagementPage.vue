@@ -34,6 +34,7 @@
     <BattlefieldThemeEditDialog
       v-model:visible="showThemeEdit"
       :theme="activeTheme"
+      :battlefield="store.selectedBattlefield"
       @submit="onEditTheme"
     />
     <BattlefieldThemeProgressDialog
@@ -46,7 +47,11 @@
       :scope="store.selectedScope"
       @submit="onScopeSubmit"
     />
-    <BattlefieldGlobalSpaceDialog v-model:visible="showGlobalSpace" />
+    <BattlefieldGlobalSpaceDialog
+      v-model:visible="showGlobalSpace"
+      @manage-battlefield="onGlobalManageBattlefield"
+      @view-situation="onGlobalViewSituation"
+    />
     <BattlefieldParamDetailDialog v-model:visible="showParamDetail" :label="paramDetailLabel" />
     <BattlefieldConfirmDialog
       v-model:visible="showConfirm"
@@ -77,7 +82,11 @@ import BattlefieldScopeMapDialog from "@/components/battlefield/dialogs/Battlefi
 import BattlefieldGlobalSpaceDialog from "@/components/battlefield/dialogs/BattlefieldGlobalSpaceDialog.vue";
 import BattlefieldParamDetailDialog from "@/components/battlefield/dialogs/BattlefieldParamDetailDialog.vue";
 import BattlefieldConfirmDialog from "@/components/battlefield/dialogs/BattlefieldConfirmDialog.vue";
-import type { BattlefieldScope, LongTermTheme } from "@/types/battlefieldManagement";
+import type {
+  BattlefieldScope,
+  LongTermTheme,
+  LongTermThemeEditPayload,
+} from "@/types/battlefieldManagement";
 
 const store = useBattlefieldStore();
 const router = useRouter();
@@ -152,7 +161,10 @@ function onEditBattlefield(payload: {
     dataStatusLabel: payload.dataStatusLabel,
     patrolConfigLabel: payload.patrolConfigLabel,
   });
-  store.updateFocusContent(id, payload.focusTags);
+  store.updateFocusContent(id, {
+    keywords: payload.focusTags,
+    excludes: store.selectedFocusContent?.excludes ?? [],
+  });
   ElMessage.success("已保存战场信息（Mock）");
 }
 
@@ -200,11 +212,11 @@ function openProgressTheme(themeId: string) {
   showThemeProgress.value = true;
 }
 
-function onEditTheme(payload: { name: string; participants: string }) {
+function onEditTheme(payload: LongTermThemeEditPayload) {
   const bfId = store.selectedBattlefieldId;
   if (!bfId || !activeThemeId.value) return;
   store.updateTheme(bfId, activeThemeId.value, payload);
-  ElMessage.success("已保存主题（Mock）");
+  ElMessage.success("已保存主题配置（Mock）");
 }
 
 function onThemeProgress(note: string) {
@@ -226,14 +238,42 @@ function openParamDetail(label: string) {
 function goViewSituation(themeId: string) {
   const bf = store.selectedBattlefield;
   if (!bf) return;
-  const theme = bf.themes.find((t) => t.id === themeId);
+  navigateToSituationMonitor(bf.id, bf.name, themeId);
+}
+
+/**
+ * 全球总览 · 管理战场：关闭弹窗并选中左侧对应战场。
+ */
+function onGlobalManageBattlefield(battlefieldId: string) {
+  store.selectBattlefield(battlefieldId);
+}
+
+/**
+ * 全球总览 · 查看态势：跳转态势监控（仅战场维度，无主题 id）。
+ */
+function onGlobalViewSituation(battlefieldId: string) {
+  const bf = store.battlefields.find((b) => b.id === battlefieldId);
+  if (!bf) return;
+  store.selectBattlefield(battlefieldId);
+  navigateToSituationMonitor(bf.id, bf.name);
+}
+
+/**
+ * 跳转态势监控页；SituationMonitorPage 后期消费 query / battlefieldStore。
+ */
+function navigateToSituationMonitor(
+  battlefieldId: string,
+  battlefieldName: string,
+  themeId?: string,
+) {
+  const bf = store.battlefields.find((b) => b.id === battlefieldId);
+  const theme = themeId ? bf?.themes.find((t) => t.id === themeId) : undefined;
   router.push({
     path: "/",
     query: {
-      battlefieldId: bf.id,
-      battlefieldName: bf.name,
-      themeId,
-      themeName: theme?.name ?? "",
+      battlefieldId,
+      battlefieldName,
+      ...(themeId ? { themeId, themeName: theme?.name ?? "" } : {}),
     },
   });
 }

@@ -1,17 +1,25 @@
 <template>
-  <!-- Leaflet 战场范围示意：绑定 WGS84 外接矩形 -->
+  <!-- Leaflet 战场范围示意：离线瓦片 + world.geojson + WGS84 外接矩形 -->
   <div ref="mapRoot" class="bf-scope-map" />
 </template>
 
 <script setup lang="ts">
 /**
  * 战场管理 — 战场范围二维地图（Leaflet）。
- * 读 props.bbox，绘制矩形并 fitBounds；不写 store，由父组件传入范围。
+ * 底图与边界同态势监控 Map.vue：/offline_tiles、/world.geojson。
  */
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { BattlefieldScopeBBox } from "@/types/battlefieldManagement";
+import {
+  attachOfflineTileLayer,
+  attachWorldGeoJsonLayer,
+  BATTLEFIELD_MAP_DEFAULT_VIEW,
+  BATTLEFIELD_MAP_DEFAULT_ZOOM,
+  createBattlefieldLeafletMap,
+  isValidScopeBBox,
+} from "@/utils/leafletOfflineMap";
 
 const props = withDefaults(
   defineProps<{
@@ -30,6 +38,7 @@ const mapRoot = ref<HTMLElement | null>(null);
 let map: L.Map | null = null;
 let rectangle: L.Rectangle | null = null;
 let tileLayer: L.TileLayer | null = null;
+let geoLayer: L.GeoJSON | null = null;
 
 function boundsFromBbox(bbox: BattlefieldScopeBBox): L.LatLngBoundsExpression {
   return [
@@ -38,15 +47,21 @@ function boundsFromBbox(bbox: BattlefieldScopeBBox): L.LatLngBoundsExpression {
   ];
 }
 
+function resetView() {
+  if (!map) return;
+  map.setView(BATTLEFIELD_MAP_DEFAULT_VIEW, BATTLEFIELD_MAP_DEFAULT_ZOOM);
+}
+
 function syncRectangle() {
   if (!map) return;
   if (rectangle) {
     rectangle.remove();
     rectangle = null;
   }
+  map.invalidateSize();
   const { bbox } = props;
-  if (!bbox) {
-    map.setView([30, 45], 3);
+  if (!isValidScopeBBox(bbox)) {
+    resetView();
     return;
   }
   const bounds = boundsFromBbox(bbox);
@@ -56,38 +71,34 @@ function syncRectangle() {
     fillColor: "#3b82f6",
     fillOpacity: 0.12,
   }).addTo(map);
-  map.fitBounds(bounds, { padding: [16, 16] });
+  try {
+    map.fitBounds(bounds, { padding: [16, 16], maxZoom: 10 });
+  } catch (err) {
+    console.error("[BattlefieldScopeMap] fitBounds failed, fallback setView:", err, bbox);
+    resetView();
+  }
 }
 
-function initMap() {
+async function initMap() {
   if (!mapRoot.value || map) return;
-  map = L.map(mapRoot.value, {
-    zoomControl: true,
-    attributionControl: true,
+  await nextTick();
+  map = createBattlefieldLeafletMap(mapRoot.value, {
     dragging: props.interactive,
     scrollWheelZoom: props.interactive,
     doubleClickZoom: props.interactive,
   });
-  tileLayer = L.tileLayer("/offline_tiles/{z}/{x}/{y}.jpg", {
-    maxZoom: 8,
-    minZoom: 3,
-    attribution: "Offline tiles",
+  tileLayer = attachOfflineTileLayer(map);
+  geoLayer = await attachWorldGeoJsonLayer(map);
+  await nextTick();
+  map.whenReady(() => {
+    syncRectangle();
   });
-  tileLayer.addTo(map);
-  tileLayer.on("tileerror", () => {
-    if (!map || !tileLayer) return;
-    tileLayer.remove();
-    tileLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 18,
-      attribution: "&copy; OpenStreetMap",
-    });
-    tileLayer.addTo(map);
-  });
-  syncRectangle();
 }
 
 onMounted(() => {
-  initMap();
+  initMap().catch((err) => {
+    console.error("[BattlefieldScopeMap] init failed:", err);
+  });
 });
 
 onBeforeUnmount(() => {
@@ -97,6 +108,7 @@ onBeforeUnmount(() => {
   }
   rectangle = null;
   tileLayer = null;
+  geoLayer = null;
 });
 
 watch(

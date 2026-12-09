@@ -68,7 +68,7 @@ watch(
     form.owner = b.owner;
     form.dataStatusLabel = b.dataStatusLabel;
     form.patrolConfigLabel = b.patrolConfigLabel;
-    form.focusTags = b.focusContent.join(", ");
+    form.focusTags = b.focusContent.keywords.join(", ");
   },
 );
 
