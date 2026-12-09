@@ -14,6 +14,11 @@ const routes = [
     component: () => import("@/pages/Layout.vue"),
     children: [
       {
+        path: "battlefield-management",
+        name: "BattlefieldManagement",
+        component: () => import("@/pages/BattlefieldManagementPage.vue"),
+      },
+      {
         path: "",
         name: "SituationMonitor",
         component: () => import("@/pages/SituationMonitorPage.vue"),

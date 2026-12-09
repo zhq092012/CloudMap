@@ -95,6 +95,7 @@ interface NavItem {
 }
 
 const navItems: NavItem[] = [
+  { key: "battlefield", label: "战场管理", path: "/battlefield-management" },
   { key: "surveillance", label: "态势监控", path: "/" },
   { key: "anomaly", label: "异常征候", path: "/anomaly" },
   { key: "analysis", label: "深度分析", path: "/deepanalysis" },

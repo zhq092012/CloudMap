@@ -171,7 +171,8 @@ code {
   box-shadow: 0 2px 8px rgba(59, 130, 246, 0.28);
 }
 
-.el-button--default {
+/* EP 2.13：无 type 时只有 .el-button，无 --default 修饰类 */
+.el-button:not(.el-button--primary):not(.el-button--success):not(.el-button--warning):not(.el-button--danger):not(.el-button--info):not(.el-button--text):not(.is-link):not(.is-text) {
   --el-button-bg-color: #1a2332;
   --el-button-border-color: #2d3a4d;
   --el-button-text-color: #cbd5e1;
@@ -180,6 +181,116 @@ code {
   --el-button-hover-text-color: #93c5fd;
   --el-button-active-bg-color: rgba(59, 130, 246, 0.16);
   --el-button-active-border-color: rgba(59, 130, 246, 0.45);
+}
+
+.el-button.is-link,
+.el-button--text {
+  --el-button-text-color: #60a5fa;
+  --el-button-hover-link-text-color: #93c5fd;
+  --el-button-active-color: #3b82f6;
+}
+
+.el-button.is-link.el-button--warning {
+  --el-button-text-color: #fbbf24;
+  --el-button-hover-link-text-color: #fcd34d;
+}
+
+.el-button.is-link.is-disabled,
+.el-button--text.is-disabled {
+  --el-button-text-color: #4b5563;
+}
+
+/* ---- 表格（全站暗色，与 --el-bg-color / 管理页一致） ---- */
+.el-table {
+  --el-table-bg-color: #111827;
+  --el-table-tr-bg-color: #111827;
+  --el-table-header-bg-color: #16202e;
+  --el-table-header-text-color: #9ca3af;
+  --el-table-text-color: #cbd5e1;
+  --el-table-border-color: #2d3a4d;
+  --el-table-row-hover-bg-color: rgba(59, 130, 246, 0.1);
+  --el-table-current-row-bg-color: rgba(59, 130, 246, 0.14);
+  --el-table-fixed-box-shadow: rgba(0, 0, 0, 0.45);
+}
+
+.el-table th.el-table__cell {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--el-table-header-text-color) !important;
+  background-color: var(--el-table-header-bg-color) !important;
+}
+
+.el-table td.el-table__cell {
+  font-size: 12.5px;
+  color: var(--el-table-text-color);
+  border-bottom-color: var(--el-table-border-color) !important;
+}
+
+.el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
+  background: #131c28 !important;
+}
+
+.el-table--enable-row-hover .el-table__body tr:hover > td.el-table__cell {
+  background-color: var(--el-table-row-hover-bg-color) !important;
+}
+
+.el-table__empty-text {
+  color: var(--text-muted);
+}
+
+.el-table__inner-wrapper::before {
+  background-color: var(--el-table-border-color);
+}
+
+.el-table.cm-dark-table {
+  border: 1px solid #2d3a4d;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/* 描述列表（弹窗内键值） */
+.el-descriptions {
+  --el-descriptions-table-border: 1px solid #2d3a4d;
+  --el-descriptions-item-bordered-label-background: #16202e;
+}
+
+.el-descriptions__label.el-descriptions__cell {
+  color: #9ca3af !important;
+  background: #16202e !important;
+}
+
+.el-descriptions__content.el-descriptions__cell {
+  color: #cbd5e1 !important;
+  background: #111827 !important;
+}
+
+/* 标签：plain / 默认在深色底上降饱和 */
+.el-tag {
+  --el-tag-bg-color: rgba(59, 130, 246, 0.12);
+  --el-tag-border-color: rgba(59, 130, 246, 0.35);
+  --el-tag-text-color: #93c5fd;
+}
+
+.el-tag.el-tag--success {
+  --el-tag-bg-color: rgba(16, 185, 129, 0.12);
+  --el-tag-border-color: rgba(16, 185, 129, 0.35);
+  --el-tag-text-color: #6ee7b7;
+}
+
+.el-tag.el-tag--warning {
+  --el-tag-bg-color: rgba(245, 158, 11, 0.12);
+  --el-tag-border-color: rgba(245, 158, 11, 0.35);
+  --el-tag-text-color: #fcd34d;
+}
+
+.el-tag.el-tag--info {
+  --el-tag-bg-color: rgba(148, 163, 184, 0.12);
+  --el-tag-border-color: rgba(148, 163, 184, 0.3);
+  --el-tag-text-color: #cbd5e1;
+}
+
+.el-tag.is-plain {
+  background-color: transparent !important;
 }
 
 /* 弹窗 */

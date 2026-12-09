@@ -1,0 +1,138 @@
+/**
+ * Element Plus 暗色强制覆盖（在 main.ts 中于 element-plus/dist/index.css 之后加载）。
+ * 使用 html body 选择器：弹窗 teleport 到 body，仅 #app 无法覆盖。
+ */
+
+/* EP 2.13 默认按钮仅有 .el-button，无 .el-button--default */
+html body .el-button:not(.el-button--primary):not(.el-button--success):not(.el-button--warning):not(.el-button--danger):not(.el-button--info):not(.el-button--text):not(.is-link):not(.is-text) {
+  --el-button-bg-color: #1a2332;
+  --el-button-border-color: #2d3a4d;
+  --el-button-text-color: #cbd5e1;
+  --el-button-hover-bg-color: rgba(59, 130, 246, 0.14);
+  --el-button-hover-border-color: rgba(59, 130, 246, 0.45);
+  --el-button-hover-text-color: #93c5fd;
+  background-color: #1a2332 !important;
+  border-color: #2d3a4d !important;
+  color: #cbd5e1 !important;
+}
+
+html body .el-button:not(.el-button--primary):not(.el-button--success):not(.el-button--warning):not(.el-button--danger):not(.el-button--info):not(.el-button--text):not(.is-link):not(.is-text):hover {
+  background-color: rgba(59, 130, 246, 0.14) !important;
+  border-color: rgba(59, 130, 246, 0.45) !important;
+  color: #93c5fd !important;
+}
+
+html body .el-table {
+  --el-table-bg-color: #111827;
+  --el-table-tr-bg-color: #111827;
+  --el-table-header-bg-color: #16202e;
+  --el-table-header-text-color: #9ca3af;
+  --el-table-text-color: #cbd5e1;
+  --el-table-border-color: #2d3a4d;
+  --el-table-row-hover-bg-color: rgba(59, 130, 246, 0.12);
+  --el-table-current-row-bg-color: rgba(59, 130, 246, 0.16);
+  --el-fill-color-lighter: #131c28;
+  --el-fill-color-blank: #111827;
+  background-color: #111827 !important;
+  color: #cbd5e1 !important;
+}
+
+html body .el-table th.el-table__cell {
+  background-color: #16202e !important;
+  color: #9ca3af !important;
+}
+
+html body .el-table td.el-table__cell {
+  background-color: #111827 !important;
+  color: #cbd5e1 !important;
+  border-color: #2d3a4d !important;
+}
+
+html body .el-table tr {
+  background-color: #111827 !important;
+}
+
+html body .el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
+  background-color: #131c28 !important;
+}
+
+html body .el-table--enable-row-hover .el-table__body tr:hover > td.el-table__cell {
+  background-color: rgba(59, 130, 246, 0.12) !important;
+}
+
+html body .el-table--border .el-table__cell {
+  border-color: #2d3a4d !important;
+}
+
+html body .el-table__fixed-right-patch,
+html body .el-table__header-wrapper tr td.el-table__fixed-right-patch,
+html body .el-table__body-wrapper tr td.el-table__fixed-right-patch {
+  background-color: #16202e !important;
+}
+
+html body .el-table.is-scrolling-right th.el-table-fixed-column--right,
+html body .el-table.is-scrolling-left th.el-table-fixed-column--left,
+html body .el-table.is-scrolling-none th.el-table-fixed-column--left,
+html body .el-table.is-scrolling-none th.el-table-fixed-column--right {
+  background-color: #16202e !important;
+}
+
+html body .el-table__body-wrapper tr td.el-table-fixed-column--right,
+html body .el-table__body-wrapper tr td.el-table-fixed-column--left {
+  background-color: #111827 !important;
+}
+
+html body
+  .el-table--striped
+  .el-table__body
+  tr.el-table__row--striped
+  td.el-table-fixed-column--right,
+html body
+  .el-table--striped
+  .el-table__body
+  tr.el-table__row--striped
+  td.el-table-fixed-column--left {
+  background-color: #131c28 !important;
+}
+
+html body .el-tag {
+  background-color: rgba(59, 130, 246, 0.14) !important;
+  border-color: rgba(59, 130, 246, 0.35) !important;
+  color: #93c5fd !important;
+}
+
+html body .el-tag.el-tag--success {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+  border-color: rgba(16, 185, 129, 0.35) !important;
+  color: #6ee7b7 !important;
+}
+
+html body .el-tag.el-tag--warning {
+  background-color: rgba(245, 158, 11, 0.16) !important;
+  border-color: rgba(245, 158, 11, 0.4) !important;
+  color: #fcd34d !important;
+}
+
+html body .el-tag.el-tag--info {
+  background-color: rgba(148, 163, 184, 0.14) !important;
+  border-color: rgba(148, 163, 184, 0.35) !important;
+  color: #cbd5e1 !important;
+}
+
+html body .el-tag.el-tag--dark.el-tag--warning {
+  background-color: rgba(245, 158, 11, 0.35) !important;
+  border-color: rgba(245, 158, 11, 0.5) !important;
+  color: #fef3c7 !important;
+}
+
+html body .el-tag.el-tag--dark.el-tag--success {
+  background-color: rgba(16, 185, 129, 0.35) !important;
+  border-color: rgba(16, 185, 129, 0.5) !important;
+  color: #ecfdf5 !important;
+}
+
+html body .el-tag.el-tag--dark.el-tag--info {
+  background-color: rgba(100, 116, 139, 0.45) !important;
+  border-color: rgba(148, 163, 184, 0.45) !important;
+  color: #f1f5f9 !important;
+}
