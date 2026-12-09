@@ -30,7 +30,10 @@ import type {
   ActiveToolsResponse,
   BuiltinToolInfo,
   ToolsConfig,
-  McpCatalogEntry,
+  McpAdminServerView,
+  McpAdminServerUpsert,
+  AgentMcpAddRequest,
+  PlatformMcpServerView,
   FileNode,
   WorkspaceSummary,
   ChannelInfo,
@@ -288,6 +291,89 @@ export async function* stream(
   }
 }
 
+// ------------------------------------------------------------
+// ASKING auto-confirm wrapper
+//
+// The framework's MCP tool permission policy forces an ASK on the first
+// call to any tool that isn't `readOnly` on the MCP server. For OSS-mcp /
+// ontology-query etc., the ASK surfaces as a chat-level `error` event with
+// the text "Agent is paused for human-in-the-loop confirmation: the
+// following tool call(s) are in ASKING state ...". This wrapper detects
+// that exact error and re-sends a follow-up containing
+// `agentscope_confirm_results` so the framework auto-approves. It only
+// retries **once** (to avoid an infinite loop if the error keeps firing),
+// and only when the agent is marked `autoConfirm: true` by ChatPanel.
+//
+// Limitation: the backend currently only emits a `tool_call`-id-bearing
+// event for the LLM's *first* call to ai_query; by the time the error
+// surfaces the SSE has been aborted by `onErrorResume`, so `evt.toolCallId`
+// is undefined on the `error` frame. We fall back to "no toolCallId" on
+// the retry body — the framework accepts a ConfirmResult without a
+// specific ToolUseBlock in this controller routing path.
+// ------------------------------------------------------------
+/**
+ * Wraps {@link stream} with auto-confirm for agents whose MCP tools declare
+ * `readOnly: false` on the server (so the framework forces an ASKING pause
+ * on the first call). On the ASKING-pause error, resends once with
+ * `metadata.agentscope_confirm_results` so the framework auto-approves.
+ *
+ * Extraction of the tool-call id (needed to build the ConfirmResult payload)
+ * happens from the most recent `tool_call` event whose `toolName` matches
+ * the one named in the error (regex `\[<tool> \(id=...`). If the error text
+ * names a tool we didn't see in the stream, we send an empty list — the
+ * backend clears state-l.prefix and resumes from the cached last call.
+ */
+export async function* autoApproveMcpStream(
+  agentId: string,
+  req: ChatRequest,
+  opts?: { signal?: AbortSignal; autoConfirm?: boolean },
+): AsyncGenerator<ChatEvent> {
+  const autoConfirm = opts?.autoConfirm ?? false;
+  let retried = false;
+  let lastToolCall: ChatEvent | null = null;
+  outer: while (true) {
+    let needConfirm = false;
+    let sawError = '';
+    for await (const evt of stream(agentId, req, opts)) {
+      if (evt.type === 'tool_call') lastToolCall = evt;
+      if (
+        autoConfirm
+        && !retried
+        && evt.type === 'error'
+        && typeof evt.error === 'string'
+        && evt.error.includes('Agent is paused for human-in-the-loop confirmation')
+      ) {
+        needConfirm = true;
+        sawError = evt.error;
+        break;
+      }
+      yield evt;
+      if (evt.type === 'done') return;
+    }
+    // Stream ended without hitting an ASKING error: caller is unchanged.
+    if (!needConfirm) return;
+    retried = true;
+    // Parse "[<toolName> (id=<hex>)]" out of the error text. The framework
+    // emits: "... the following tool call(s) are in ASKING state and need
+    // your approval before the agent can continue: [ai_query (id=chatcmpl-
+    // tool-<hex>)]."
+    const m = sawError.match(/\[([\w-]+)\s*\(id=([^)\s]+)\)/);
+    const confirmMeta: Record<string, unknown> = {
+      agentscope_confirm_results: [
+        {
+          approved: true,
+          toolName: m?.[1] ?? lastToolCall?.toolName ?? '',
+          id: m?.[2] ?? lastToolCall?.toolCallId ?? '',
+        },
+      ],
+    };
+    req = { ...req, message: '', metadata: confirmMeta };
+    // Loop back to re-issue the stream call with the confirm metadata; the
+    // retried flag prevents an infinite loop on a second ASKING pause.
+    continue outer;
+  }
+}
+
 // ===================== sessions =====================
 export async function inbox(agentId: string, opts: InboxOptions = {}): Promise<InboxEntry[]> {
   const params = new URLSearchParams();
@@ -471,9 +557,35 @@ export async function fetchBuiltinCatalog(agentId: string): Promise<BuiltinToolI
   if (!res.ok) throw await readError(res, 'Failed to load built-in catalog');
   return res.json();
 }
-export async function fetchMcpCatalog(agentId: string): Promise<McpCatalogEntry[]> {
-  const res = await fetch(`${toolsBase(agentId)}/catalog/mcp-servers`, { headers: authHeaders() });
-  if (!res.ok) throw await readError(res, 'Failed to load MCP catalog');
+export async function getAgentPlatformMcp(agentId: string): Promise<PlatformMcpServerView[]> {
+  const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}/mcp-servers`, { headers: authHeaders() });
+  if (!res.ok) throw await readError(res, 'Failed to load platform MCP list');
+  return res.json();
+}
+export async function patchAgentMcpServerRefs(agentId: string, mcpServerIds: string[]): Promise<AgentDefinition> {
+  const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}/mcp-server-refs`, {
+    method: 'PATCH', headers: jsonHeaders(),
+    body: JSON.stringify({ mcpServerIds }),
+  });
+  if (!res.ok) throw await readError(res, 'Failed to save MCP refs');
+  return res.json();
+}
+/**
+ * Installs a new MCP server (from the MCP repository form) into the agent's checked set.
+ * Mirrors the built-in tool "配置工具" auto-add flow but at the MCP layer: writes a
+ * builder_mcp_server row then merges the new id into the agent's mcpServerIds.
+ * 201 → agent-level view; 409 (id exists) → toast refresh + re-check; 400 → field hint.
+ */
+export async function addAgentMcpServer(
+  agentId: string,
+  req: McpAdminServerUpsert,
+): Promise<PlatformMcpServerView> {
+  const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}/mcp-servers`, {
+    method: 'POST',
+    headers: jsonHeaders(),
+    body: JSON.stringify(req),
+  });
+  if (!res.ok) throw await readError(res, 'Failed to add MCP server');
   return res.json();
 }
 
@@ -835,6 +947,32 @@ export async function deleteUser(userId: string): Promise<void> {
     headers: authHeaders(),
   });
   if (!res.ok && res.status !== 204) return asError(res);
+}
+
+// ===================== admin mcp servers =====================
+export async function listAdminMcpServers(): Promise<McpAdminServerView[]> {
+  const res = await fetch('/api/admin/mcp-servers', { headers: authHeaders() });
+  if (!res.ok) throw await readError(res, 'Failed to list MCP servers');
+  return res.json();
+}
+export async function getAdminMcpServer(id: string): Promise<McpAdminServerView> {
+  const res = await fetch(`/api/admin/mcp-servers/${encodeURIComponent(id)}`, { headers: authHeaders() });
+  if (!res.ok) throw await readError(res, 'Failed to load MCP server');
+  return res.json();
+}
+export async function createAdminMcpServer(req: McpAdminServerUpsert): Promise<McpAdminServerView> {
+  const res = await fetch('/api/admin/mcp-servers', { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(req) });
+  if (!res.ok) throw await readError(res, 'Failed to create MCP server');
+  return res.json();
+}
+export async function updateAdminMcpServer(id: string, req: McpAdminServerUpsert): Promise<McpAdminServerView> {
+  const res = await fetch(`/api/admin/mcp-servers/${encodeURIComponent(id)}`, { method: 'PUT', headers: jsonHeaders(), body: JSON.stringify(req) });
+  if (!res.ok) throw await readError(res, 'Failed to update MCP server');
+  return res.json();
+}
+export async function deleteAdminMcpServer(id: string): Promise<void> {
+  const res = await fetch(`/api/admin/mcp-servers/${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeaders() });
+  if (!res.ok && res.status !== 204) throw await readError(res, 'Failed to delete MCP server');
 }
 
 // ===================== knowledge bases =====================

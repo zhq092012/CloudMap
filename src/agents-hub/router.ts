@@ -75,7 +75,7 @@ export const agentHubRoutes: RouteRecordRaw[] = [
       {
         path: 'workspace',
         name: 'AgentHubWorkspace',
-        component: () => import('./pages/AgentWorkspacePage.vue'),
+        redirect: { name: 'AgentHubChat' },
       },
       {
         path: 'skills',

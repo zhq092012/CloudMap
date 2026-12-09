@@ -109,7 +109,7 @@ async function handleSubmit() {
       tags: tags.value.length > 0 ? tags.value : undefined,
     };
     const created = await api.createAgent(req);
-    router.push({ name: 'AgentHubWorkspace', params: { id: created.id } });
+    router.push({ name: 'AgentHubChat', params: { id: created.id } });
   } catch (e: unknown) {
     err.value = e instanceof Error ? e.message : 'Failed to create';
   } finally {

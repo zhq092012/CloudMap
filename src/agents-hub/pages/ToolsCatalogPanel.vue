@@ -1,112 +1,105 @@
 <template>
-  <div class="flex flex-col h-full min-h-0 bg-[#0a0e17]">
-    <!-- tabs -->
-    <div class="flex gap-1 px-5 pt-3 border-b border-[#2d3a4d] bg-[#111827]">
-      <button type="button" @click="tab = 'builtin'"
-        class="px-4 py-2.5 border-b-2 transition-colors text-[12.5px] font-medium"
-        :class="tab === 'builtin' ? 'text-white border-[#3b82f6]' : 'text-[#9ca3af] border-transparent hover:text-[#cbd5e1]'">
-        Built-in tools
+  <div class="flex flex-col min-h-0 bg-[#0a0e17] max-h-[85vh]">
+    <!-- tab bar -->
+    <div class="flex shrink-0 border-b border-[#2d3a4d] bg-[#111827]">
+      <button type="button" @click="tab = 'tools'"
+        class="px-4 py-2.5 border-b-2 transition-colors text-[12.5px] font-medium flex items-center gap-2"
+        :class="tab === 'tools' ? 'text-white border-[#3b82f6]' : 'text-[#9ca3af] border-transparent hover:text-[#cbd5e1]'">
+        内置工具
+        <span class="px-1.5 py-0.5 rounded-full text-[10px] bg-[#1a2332] border border-[#2d3a4d]">
+          {{ builtinRows.length }}
+        </span>
       </button>
       <button type="button" @click="tab = 'mcp'"
-        class="px-4 py-2.5 border-b-2 transition-colors text-[12.5px] font-medium"
+        class="px-4 py-2.5 border-b-2 transition-colors text-[12.5px] font-medium flex items-center gap-2"
         :class="tab === 'mcp' ? 'text-white border-[#3b82f6]' : 'text-[#9ca3af] border-transparent hover:text-[#cbd5e1]'">
-        MCP servers
+        MCP 服务器
+        <span class="px-1.5 py-0.5 rounded-full text-[10px] bg-[#1a2332] border border-[#2d3a4d]">
+          {{ platformMcp.length }}
+        </span>
       </button>
     </div>
 
-    <!-- built-in -->
-    <div v-if="tab === 'builtin'" class="flex-1 overflow-auto p-5 bg-[#0a0e17]">
-      <div v-if="builtinLoading" class="text-[#9ca3af]">Loading…</div>
-      <div v-if="builtinErr" class="text-[#ef4444] text-[12.5px]">{{ builtinErr }}</div>
-      <template v-if="!builtinLoading">
-        <template v-for="[group, items] in builtinGroups" :key="group">
-          <div class="text-[10.5px] font-bold uppercase tracking-wider text-[#6b7280] mt-2 mb-1">{{ group }}</div>
-          <label v-for="b in items" :key="b.id"
-            class="flex items-start gap-3 bg-[#1a2332] border border-[#2d3a4d] rounded-lg p-3.5 mb-2 cursor-pointer">
-            <input type="checkbox" :checked="enabled.has(b.id)" @change="toggle(b.id)" class="mt-1 accent-[#3b82f6]" />
-            <div class="flex-1 min-w-0">
-              <div class="font-semibold text-white text-[13px]">{{ b.id }}</div>
-              <div v-if="b.description" class="text-[#9ca3af] text-[12.5px] mt-0.5 leading-relaxed">{{ b.description }}</div>
-            </div>
-          </label>
-        </template>
-      </template>
-      <div class="flex items-center gap-3 px-0 py-3 border-t border-[#2d3a4d]">
-        <span class="flex-1 text-[12.5px] text-[#9ca3af]">
-          {{ dirty ? `${enabled.size} of ${builtinCatalog.length} enabled — unsaved` : `${enabled.size} of ${builtinCatalog.length} enabled` }}
-        </span>
-        <button type="button" :disabled="!dirty || builtinSaving" @click="saveBuiltin"
-          class="px-4 py-2 rounded-lg text-white text-[12.5px] font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
-          :class="!dirty || builtinSaving ? 'bg-[#253141] text-[#9ca3af]' : 'bg-gradient-to-r from-[#3b82f6] to-[#3b82f6]'">
-          {{ builtinSaving ? 'Saving…' : 'Save' }}
-        </button>
-      </div>
-    </div>
-
-    <!-- mcp -->
-    <div v-else class="flex-1 overflow-auto p-5 bg-[#0a0e17] relative">
-      <div v-if="mcpLoading" class="text-[#9ca3af]">Loading…</div>
-      <div v-if="mcpErr" class="text-[#ef4444] text-[12.5px]">{{ mcpErr }}</div>
-      <div v-if="!mcpLoading && mcpCatalog.length === 0"
-        class="text-[#9ca3af] p-6 text-center">
-        No MCP servers in the catalog. You can still add servers by editing
-        <code class="text-[#cbd5e1]">workspace/tools.json</code> directly.
-      </div>
-      <div v-for="entry in mcpCatalog" :key="entry.id"
-        class="flex items-start gap-3 bg-[#1a2332] border border-[#2d3a4d] rounded-lg p-3.5 mb-2">
-        <div class="flex-1 min-w-0">
-          <div class="font-semibold text-white text-[13px]">{{ entry.name }}</div>
-          <div v-if="entry.description" class="text-[#9ca3af] text-[12.5px] mt-0.5 leading-relaxed">{{ entry.description }}</div>
-          <a v-if="entry.docsUrl" :href="entry.docsUrl" target="_blank" rel="noreferrer"
-            class="text-[11.5px] text-[#93c5fd] mt-1 inline-block">docs ↗</a>
-        </div>
-        <span v-if="mcpInstalled.has(entry.id)"
-          class="px-2.5 py-1 rounded-full text-[10.5px] font-semibold uppercase tracking-wider flex-shrink-0 border bg-[rgba(16,185,129,0.12)] text-[#10b981] border-[rgba(16,185,129,0.35)]">installed</span>
-        <button v-else type="button" @click="openAdd(entry)"
-          class="px-3.5 py-1.5 rounded-md border border-[rgba(59,130,246,0.45)] bg-[rgba(59,130,246,0.12)] text-[#93c5fd] text-[11.5px] font-semibold hover:bg-[#253141] flex-shrink-0">+ Add</button>
-      </div>
-
-      <!-- add form -->
-      <div v-if="adding"
-        class="absolute inset-0 z-[90] flex items-center justify-center bg-[#0a0e17]/70"
-        @click="adding = null">
-        <div class="w-[min(520px,92vw)] max-h-[85vh] overflow-auto rounded-lg border border-[#3d4d64] bg-[#111827] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.5)]"
-          @click.stop>
-          <div class="text-[13.5px] font-semibold text-white">Add MCP server: {{ adding.name }}</div>
-          <div class="text-[12.5px] text-[#9ca3af] mt-1">
-            Transport: <b class="text-[#cbd5e1]">{{ adding.transport }}</b>
-            <template v-if="adding.url"> &middot; URL: <code class="text-[#cbd5e1]">{{ adding.url }}</code></template>
-          </div>
-
-          <label class="block text-[11.5px] font-semibold text-[#cbd5e1] mt-3 mb-1">Server name (key in tools.json)</label>
-          <input v-model="addName" :disabled="addBusy" placeholder="e.g. amap"
-            class="w-full box-border px-3 py-2 rounded-md border border-[#2d3a4d] bg-[#1a2332] text-[#cbd5e1] text-[12.5px] outline-none font-mono" />
-
-          <template v-if="(adding.requiredEnv ?? []).length > 0">
-            <div class="text-[11.5px] font-semibold text-[#cbd5e1] mt-4 mb-1">Environment variables</div>
-            <div class="text-[11.5px] text-[#9ca3af] mb-1.5">
-              Leave blank to use the process environment (recommended for secrets). Values here are persisted into <code class="text-[#cbd5e1]">tools.json</code>.
-            </div>
-            <div v-for="envKey in adding.requiredEnv ?? []" :key="envKey" class="mb-2">
-              <label class="text-[11.5px] text-[#9ca3af] font-mono">{{ envKey }}</label>
-              <input v-model="envValues[envKey]" :disabled="addBusy" :placeholder="`$${envKey}`" type="text"
-                class="w-full box-border px-3 py-2 rounded-md border border-[#2d3a4d] bg-[#1a2332] text-[#cbd5e1] text-[12.5px] outline-none font-mono" />
+    <!-- body -->
+    <div class="flex-1 overflow-auto p-5 bg-[#0a0e17]">
+      <div v-if="err" class="text-[#ef4444] text-[12.5px] mb-3">{{ err }}</div>
+      <div v-if="loading" class="text-[#9ca3af]">Loading…</div>
+      <template v-if="!loading">
+        <!-- builtins: list + Add button / 启用中 tag -->
+        <template v-if="tab === 'tools'">
+          <template v-for="[group, items] in builtinGroups" :key="group">
+            <div class="text-[10.5px] font-bold uppercase tracking-wider text-[#6b7280] mt-2 mb-1">{{ group }}</div>
+            <div v-for="r in items" :key="r.id"
+              class="flex items-start gap-3 bg-[#1a2332] border border-[#2d3a4d] rounded-lg p-3.5 mb-2">
+              <div class="flex-1 min-w-0">
+                <div class="font-semibold text-white text-[13px]">{{ r.id }}</div>
+                <div v-if="r.description" class="text-[#9ca3af] text-[12.5px] mt-0.5 leading-relaxed">{{ r.description }}</div>
+              </div>
+              <button v-if="!enabledIds.has(r.id)" @click="addBuiltin(r.id)"
+                :disabled="busyId === r.id"
+                class="shrink-0 text-[12px] px-3 py-1.5 rounded border border-[#3b82f6]/60 text-[#93c5fd]
+                  hover:bg-[#3b82f6]/10 disabled:opacity-50">
+                {{ busyId === r.id ? '…' : '+ 添加' }}
+              </button>
+              <span v-else
+                class="shrink-0 px-2 py-0.5 rounded-full text-[10.5px] font-semibold uppercase tracking-wider
+                  bg-[rgba(16,185,129,0.12)] text-[#10b981] border border-[rgba(16,185,129,0.35)]">
+                启用中
+              </span>
             </div>
           </template>
+          <div v-if="builtinRows.length === 0" class="text-[#9ca3af] text-[12.5px] p-4 text-center">暂无内置工具。</div>
+        </template>
 
-          <div v-if="addErr" class="mt-3 text-[#ef4444] text-[12.5px]">{{ addErr }}</div>
-
-          <div class="flex justify-end gap-2 mt-4">
-            <button type="button" :disabled="addBusy" @click="adding = null"
-              class="px-3.5 py-1.5 rounded-md border border-[#2d3a4d] bg-[#1a2332] text-[#cbd5e1] text-[12.5px] disabled:opacity-50">Cancel</button>
-            <button type="button" :disabled="addBusy || !addName.trim()" @click="submitAdd"
-              class="px-4 py-1.5 rounded-md text-white text-[12.5px] font-semibold disabled:opacity-60"
-              style="background: linear-gradient(135deg,#3b82f6 0%,#2563eb 100%);">
-              {{ addBusy ? 'Adding…' : 'Add server' }}
-            </button>
+        <!-- platform MCP: list + 挂载 button / 已挂载 tag -->
+        <template v-else>
+          <div v-if="platformMcp.length === 0"
+            class="text-[#9ca3af] text-[12.5px] p-4 text-center border border-dashed border-[#2d3a4d] rounded-lg">
+            平台暂无已启用的 MCP 服务器。
           </div>
-        </div>
-      </div>
+          <div v-for="r in platformMcp" :key="r.id"
+            class="flex items-start gap-3 bg-[#1a2332] border border-[#2d3a4d] rounded-lg p-3.5 mb-2"
+            :class="{ opacity: r.enabled ? 1 : 0.5 }">
+            <div class="flex-1 min-w-0">
+              <div class="font-semibold text-white text-[13px]">{{ r.name }}</div>
+              <div v-if="r.description" class="text-[#9ca3af] text-[12.5px] mt-0.5 leading-relaxed">{{ r.description }}</div>
+              <div v-if="r.url" class="text-[11.5px] text-[#6b7280] mt-1 truncate" :title="r.url">
+                <code class="text-[#93c5fd]">{{ hintUrl(r) }}</code>
+              </div>
+              <div v-else-if="r.command" class="text-[11.5px] text-[#6b7280] mt-1 truncate" :title="r.command">
+                <code class="text-[#c4b5fd]">{{ r.command }}</code>
+              </div>
+            </div>
+            <button v-if="!r.checked && r.enabled" @click="addMcp(r.id)" :disabled="busyId === r.id"
+              class="shrink-0 text-[12px] px-3 py-1.5 rounded border border-[#3b82f6]/60 text-[#93c5fd]
+                hover:bg-[#3b82f6]/10 disabled:opacity-50">
+              {{ busyId === r.id ? '…' : '+ 挂载' }}
+            </button>
+            <span v-else-if="r.checked"
+              class="shrink-0 px-2 py-0.5 rounded-full text-[10.5px] font-semibold uppercase tracking-wider
+                bg-[rgba(16,185,129,0.12)] text-[#10b981] border border-[rgba(16,185,129,0.35)]">
+              已挂载
+            </span>
+            <span v-else
+              class="shrink-0 px-2 py-0.5 rounded-full text-[10.5px] font-semibold uppercase tracking-wider
+                bg-[#1a2332] text-[#6b7280] border border-[#2d3a4d]">
+              未启用
+            </span>
+          </div>
+        </template>
+      </template>
+    </div>
+
+    <!-- status footer -->
+    <div class="flex items-center gap-3 px-5 py-3 border-t border-[#2d3a4d]">
+      <span class="flex-1 text-[12.5px] text-[#9ca3af]">
+        {{ err ? `失败：${err}` : '添加/挂载 即时生效，下次新会话可用' }}
+      </span>
+      <span class="text-[12px] text-[#6b7280]">
+        {{ tab === 'tools'
+          ? `工具 ${enabledIds.size} / ${builtinRows.length} 已启用`
+          : `MCP ${mcpCheckedCount} / ${platformMcp.length} 已挂载` }}
+      </span>
     </div>
   </div>
 </template>
@@ -114,170 +107,125 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import * as api from '../api';
-import type { BuiltinToolInfo, McpCatalogEntry, McpServerConfig, ToolsConfig } from '../types';
+import { sanitizePlatformMcpForConfig } from '../utils/toolsConfig';
+import type { BuiltinToolInfo, PlatformMcpServerView, ToolsConfig } from '../types';
 
 const props = defineProps<{ agentId: string }>();
 const emit = defineEmits<{ saved: [] }>();
 
-const tab = ref<'builtin' | 'mcp'>('builtin');
+type Tab = 'tools' | 'mcp';
+const tab = ref<Tab>('tools');
 
-// ---------------- built-in ----------------
+const loading = ref(true);
+const err = ref<string | null>(null);
+const busyId = ref<string | null>(null);
 const builtinCatalog = ref<BuiltinToolInfo[]>([]);
-const builtinCfg = ref<ToolsConfig | null>(null);
-const builtinLoading = ref(true);
-const builtinSaving = ref(false);
-const builtinErr = ref<string | null>(null);
-const enabled = ref<Set<string>>(new Set());
-const dirty = ref(false);
+const cfg = ref<ToolsConfig | null>(null);
+const platformMcp = ref<PlatformMcpServerView[]>([]);
 
+// ---------- tabs / groups / derived ----------
 const builtinGroups = computed(() => {
+  const order: string[] = [];
   const out = new Map<string, BuiltinToolInfo[]>();
   for (const b of builtinCatalog.value) {
-    const g = b.group ?? 'other';
-    if (!out.has(g)) out.set(g, []);
-    out.get(g)!.push(b);
+    if (!out.has(b.group ?? 'Other')) {
+      order.push(b.group ?? 'Other');
+      out.set(b.group ?? 'Other', []);
+    }
+    out.get(b.group ?? 'Other')!.push(b);
   }
-  return Array.from(out.entries());
+  return order.map(g => [g, out.get(g)!] as [string, BuiltinToolInfo[]]);
 });
+const builtinRows = computed(() => builtinCatalog.value);
+const enabledIds = computed(() => {
+  const c = cfg.value;
+  const allow = c?.allow;
+  const deny = new Set(c?.deny ?? []);
+  const out = new Set<string>();
+  for (const b of builtinCatalog.value) {
+    const on = allow ? allow.includes(b.id) : !deny.has(b.id);
+    if (on) out.add(b.id);
+  }
+  return out;
+});
+const mcpCheckedCount = computed(() => platformMcp.value.filter(s => s.checked).length);
 
-function computeEnabled(catalog: BuiltinToolInfo[], cfg: ToolsConfig): Set<string> {
-  const allow = cfg.allow ?? [];
-  const deny = new Set(cfg.deny ?? []);
-  if (allow.length > 0) return new Set(allow);
-  return new Set(catalog.map((b) => b.id).filter((id) => !deny.has(id)));
+function hintUrl(r: PlatformMcpServerView): string {
+  const raw = r.url ?? '';
+  return raw.length > 60 ? raw.slice(0, 57) + '…' : raw;
 }
 
-function toggle(id: string) {
-  const next = new Set(enabled.value);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
-  enabled.value = next;
-  dirty.value = true;
-}
-
-async function saveBuiltin() {
-  if (!builtinCfg.value) return;
-  builtinSaving.value = true;
-  builtinErr.value = null;
+// ---------- builtins：点击 → sanitize → PUT ----------
+async function addBuiltin(id: string) {
+  busyId.value = id;
+  err.value = null;
   try {
-    const next: ToolsConfig = { ...builtinCfg.value };
-    const all = builtinCatalog.value.map((b) => b.id);
-    const disabled = all.filter((id) => !enabled.value.has(id));
-    if (next.allow && next.allow.length > 0) {
-      next.allow = all.filter((id) => enabled.value.has(id));
+    const base: ToolsConfig = cfg.value ?? { allow: undefined, deny: undefined, mcpServers: {} };
+    const next: ToolsConfig = {
+      ...base,
+      allow: [...(base.allow ?? [])],
+      deny: [...(base.deny ?? [])],
+      mcpServers: { ...(base.mcpServers ?? {}) },
+    };
+    if (next.allow !== undefined) {
+      if (!next.allow.includes(id)) next.allow.push(id);
       next.deny = [];
     } else {
-      next.allow = [];
-      next.deny = disabled;
+      const deny = new Set(next.deny);
+      deny.delete(id);
+      next.deny = Array.from(deny);
     }
-    await api.saveConfig(props.agentId, next);
-    builtinCfg.value = next;
-    dirty.value = false;
+    cfg.value = await api.saveConfig(props.agentId, await sanitizePlatformMcpForConfig(props.agentId, next));
     emit('saved');
   } catch (e) {
-    builtinErr.value = e instanceof Error ? e.message : 'Save failed';
+    err.value = e instanceof Error ? e.message : '保存失败';
   } finally {
-    builtinSaving.value = false;
+    busyId.value = null;
   }
 }
 
-// ---------------- mcp ----------------
-const mcpCatalog = ref<McpCatalogEntry[]>([]);
-const mcpCfg = ref<ToolsConfig | null>(null);
-const mcpLoading = ref(true);
-const mcpErr = ref<string | null>(null);
-const adding = ref<McpCatalogEntry | null>(null);
-const addName = ref('');
-const envValues = ref<Record<string, string>>({});
-const addBusy = ref(false);
-const addErr = ref<string | null>(null);
-
-const mcpInstalled = computed(() => new Set(Object.keys(mcpCfg.value?.mcpServers ?? {})));
-
-async function install(name: string, server: McpServerConfig) {
-  if (!mcpCfg.value) return;
-  const next: ToolsConfig = { ...mcpCfg.value };
-  next.mcpServers = { ...(next.mcpServers ?? {}), [name]: server };
-  await api.saveConfig(props.agentId, next);
-  mcpCfg.value = next;
-  adding.value = null;
-  emit('saved');
-}
-
-async function submitAdd() {
-  if (!adding.value) return;
-  if (!addName.value.trim()) {
-    addErr.value = 'Name is required';
-    return;
-  }
-  if (mcpInstalled.value.has(addName.value.trim())) {
-    addErr.value = 'That name is already in use';
-    return;
-  }
-  addBusy.value = true;
-  addErr.value = null;
+// ---------- platform MCP：点击 → PATCH refs（全量回写，PATCH 是 replacement） ----------
+async function addMcp(id: string) {
+  busyId.value = id;
+  err.value = null;
   try {
-    const entry = adding.value;
-    const server: McpServerConfig = { transport: entry.transport };
-    if (entry.url) server.url = entry.url;
-    if (entry.command) server.command = entry.command;
-    if (entry.args && entry.args.length > 0) server.args = entry.args;
-    if (entry.headers) server.headers = { ...entry.headers };
-    if (entry.queryParams) server.queryParams = { ...entry.queryParams };
-    if (entry.env) server.env = { ...entry.env };
-    if (Object.keys(envValues.value).length > 0) {
-      server.env = { ...(server.env ?? {}), ...envValues.value };
-    }
-    await install(addName.value.trim(), server);
+    const next = Array.from(new Set([...platformMcp.value.filter(s => s.checked).map(s => s.id), id]));
+    await api.patchAgentMcpServerRefs(props.agentId, next);
+    platformMcp.value = await api.getAgentPlatformMcp(props.agentId); // 单次刷新
+    emit('saved');
   } catch (e) {
-    addErr.value = e instanceof Error ? e.message : 'Add failed';
+    err.value = e instanceof Error ? e.message : '挂载失败';
   } finally {
-    addBusy.value = false;
+    busyId.value = null;
   }
 }
 
-async function loadBuiltin() {
-  builtinLoading.value = true;
-  builtinErr.value = null;
-  try {
-    const [cat, c] = await Promise.all([api.fetchBuiltinCatalog(props.agentId), api.fetchConfig(props.agentId)]);
-    builtinCatalog.value = cat;
-    builtinCfg.value = c;
-    enabled.value = computeEnabled(cat, c);
-    dirty.value = false;
-  } catch (e) {
-    builtinErr.value = e instanceof Error ? e.message : 'Failed';
-  } finally {
-    builtinLoading.value = false;
-  }
-}
-
+// ---------- load ----------
 async function loadMcp() {
-  mcpLoading.value = true;
-  mcpErr.value = null;
   try {
-    const [cat, c] = await Promise.all([api.fetchMcpCatalog(props.agentId), api.fetchConfig(props.agentId)]);
-    mcpCatalog.value = cat;
-    mcpCfg.value = c;
-  } catch (e) {
-    mcpErr.value = e instanceof Error ? e.message : 'Failed';
-  } finally {
-    mcpLoading.value = false;
+    platformMcp.value = await api.getAgentPlatformMcp(props.agentId);
+  } catch {
+    platformMcp.value = []; // global agent / 无 platform 区
   }
 }
 
-// watch the adding modal so env inputs reset per server
-function openAdd(entry: McpCatalogEntry) {
-  addName.value = entry.id;
-  const out: Record<string, string> = {};
-  for (const k of entry.requiredEnv ?? []) out[k] = '';
-  envValues.value = out;
-  addErr.value = null;
-  adding.value = entry;
+async function load() {
+  loading.value = true;
+  err.value = null;
+  try {
+    const [cat, c] = await Promise.all([
+      api.fetchBuiltinCatalog(props.agentId),
+      api.fetchConfig(props.agentId),
+    ]);
+    builtinCatalog.value = cat;
+    cfg.value = c;
+    await loadMcp();
+  } catch (e) {
+    err.value = e instanceof Error ? e.message : 'Failed';
+  } finally {
+    loading.value = false;
+  }
 }
 
-onMounted(() => {
-  loadBuiltin();
-  loadMcp();
-});
+onMounted(load);
 </script>

@@ -53,6 +53,16 @@ const routes = [
         name: "SkillRepoDetail",
         component: () => import("@/pages/SkillRepoDetail.vue"),
       },
+      {
+        path: "mcp-servers",
+        name: "McpRepo",
+        component: () => import("@/pages/McpRepo.vue"),
+      },
+      {
+        path: "mcp-servers/:id",
+        name: "McpRepoDetail",
+        component: () => import("@/pages/McpRepoDetail.vue"),
+      },
       // ----- agents-hub (ported from agentbuilder-main) -----
       ...agentHubRoutes,
     ],

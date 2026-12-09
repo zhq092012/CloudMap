@@ -44,12 +44,18 @@
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import ToolCallBlock from './ToolCallBlock.vue';
-import { currentSession, stream } from './api';
+import { currentSession, stream, autoApproveMcpStream, getAgent } from './api';
 import { turns as fetchTurns } from './api';
 import type { TurnEntry } from './types';
 
 const props = defineProps<{ agentId: string }>();
 const router = useRouter();
+
+// Decide whether to auto-confirm ASK-flag MCP tool calls. The agent's
+// `tools` config field contains "subagents" when it is a pure-MCP query
+// agent (product sentinel — see agentbuilder's AgentCatalogService).
+const agentInfo = ref<{ tools?: string[] } | null>(null);
+const autoConfirmEnabled = computed(() => (agentInfo.value?.tools ?? []).includes('subagents'));
 
 type Role = 'user' | 'assistant' | 'system';
 interface ToolEntry { id: string; name: string; input?: string; result?: string; }
@@ -105,6 +111,14 @@ async function run() {
   messages.value = [];
   input.value = '';
   restoring.value = true;
+  // Load agent tools config to decide auto-confirm (cheap single call per
+  // agent change; result cached in agentInfo for the lifetime of the mount).
+  if (!agentInfo.value) {
+    try {
+      const def = await getAgent(agentId.value);
+      agentInfo.value = { tools: (def as { tools?: string[] }).tools };
+    } catch { /* tolerate: sentinel detection fails open to off */ }
+  }
 
   const urlKey = new URLSearchParams(window.location.search).get('session');
   let stored: string | null = null;
@@ -195,7 +209,10 @@ async function handleSend() {
   messages.value = [...messages.value, userMsg, replyMsg];
 
   try {
-    for await (const evt of stream(agentId.value, { message: text, sessionKey: sessionKey.value ?? undefined })) {
+    const it = autoConfirmEnabled.value
+      ? autoApproveMcpStream(agentId.value, { message: text, sessionKey: sessionKey.value ?? undefined }, { autoConfirm: true })
+      : stream(agentId.value, { message: text, sessionKey: sessionKey.value ?? undefined });
+    for await (const evt of it) {
       if (evt.type === 'processing') {
         setReplyText(replyMsg.id, `⏳ 正在处理中...`);
       } else if (evt.type === 'token') {

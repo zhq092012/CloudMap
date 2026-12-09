@@ -101,6 +101,7 @@ const navItems: NavItem[] = [
   { key: "agents", label: "智能体中心", path: "/agents-hub" },
   { key: "knowledge", label: "知识库", path: "/knowledge" },
   { key: "skills-repo", label: "技能仓库", path: "/skills-repo" },
+  { key: "mcp-repo", label: "MCP 仓库", path: "/mcp-servers" },
   // { key: "settings", label: "设置", path: "" },
 ];
 
