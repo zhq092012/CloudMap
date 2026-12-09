@@ -1,15 +1,15 @@
 <template>
   <!-- 战场管理路由页：左栏战场列表 + 右侧详情；业务数据在 battlefieldStore -->
   <div class="bf-page bf-page--dark-ui">
-    <BattlefieldPageHeader @global-space="showGlobalSpace = true" @create="showCreate = true" />
+    <BattlefieldPageHeader @global-space="showGlobalSpace = true" @create="openCreateBattlefield" />
 
     <div class="bf-page__layout">
       <BattlefieldSidebar class="bf-page__sidebar" />
       <main class="bf-page__main">
         <BattlefieldDetailPanel
           @open-config-v1="openConfigV1"
-          @edit-battlefield="showEditBattlefield = true"
-          @publish="openPublishConfirm"
+          @edit-battlefield="openEditBattlefield"
+          @publish="openPublishPreview"
           @adjust-scope="showScope = true"
           @view-situation="goViewSituation"
           @edit-theme="openEditTheme"
@@ -21,15 +21,28 @@
           v-if="configV1Visible"
           ref="configV1Ref"
           @param-detail="openParamDetail"
+          @preview-publish="openPublishPreview"
+          @check-focus-rules="openFocusRuleCheck"
         />
       </main>
     </div>
 
-    <BattlefieldCreateDialog v-model:visible="showCreate" @submit="onCreate" />
-    <BattlefieldEditBattlefieldDialog
-      v-model:visible="showEditBattlefield"
+    <BattlefieldCreateDialog
+      v-model:visible="showBattlefieldWizard"
+      :mode="battlefieldWizardMode"
+      :edit-battlefield="store.selectedBattlefield"
+      @save-draft="onWizardSaveDraft"
+      @create-and-enter="onWizardCreateAndEnter"
+    />
+    <BattlefieldFocusRuleCheckDialog
+      v-model:visible="showFocusRuleCheck"
       :battlefield="store.selectedBattlefield"
-      @submit="onEditBattlefield"
+      @view-publish-diff="onFocusRuleViewPublishDiff"
+    />
+    <BattlefieldPublishPreviewDialog
+      v-model:visible="showPublishPreview"
+      :battlefield="store.selectedBattlefield"
+      @confirm="onPublishConfirm"
     />
     <BattlefieldThemeEditDialog
       v-model:visible="showThemeEdit"
@@ -42,6 +55,11 @@
       :theme="activeTheme"
       @submit="onThemeProgress"
     />
+    <BattlefieldThemeArchiveDialog
+      v-model:visible="showThemeArchive"
+      :theme="activeTheme"
+      @confirm="onArchiveThemeConfirm"
+    />
     <BattlefieldScopeMapDialog
       v-model:visible="showScope"
       :scope="store.selectedScope"
@@ -53,12 +71,6 @@
       @view-situation="onGlobalViewSituation"
     />
     <BattlefieldParamDetailDialog v-model:visible="showParamDetail" :label="paramDetailLabel" />
-    <BattlefieldConfirmDialog
-      v-model:visible="showConfirm"
-      :title="confirmTitle"
-      :message="confirmMessage"
-      @confirm="onConfirmAction"
-    />
   </div>
 </template>
 
@@ -75,14 +87,16 @@ import BattlefieldSidebar from "@/components/battlefield/BattlefieldSidebar.vue"
 import BattlefieldDetailPanel from "@/components/battlefield/BattlefieldDetailPanel.vue";
 import BattlefieldConfigV1Section from "@/components/battlefield/BattlefieldConfigV1Section.vue";
 import BattlefieldCreateDialog from "@/components/battlefield/dialogs/BattlefieldCreateDialog.vue";
-import BattlefieldEditBattlefieldDialog from "@/components/battlefield/dialogs/BattlefieldEditBattlefieldDialog.vue";
+import BattlefieldFocusRuleCheckDialog from "@/components/battlefield/dialogs/BattlefieldFocusRuleCheckDialog.vue";
+import BattlefieldPublishPreviewDialog from "@/components/battlefield/dialogs/BattlefieldPublishPreviewDialog.vue";
 import BattlefieldThemeEditDialog from "@/components/battlefield/dialogs/BattlefieldThemeEditDialog.vue";
 import BattlefieldThemeProgressDialog from "@/components/battlefield/dialogs/BattlefieldThemeProgressDialog.vue";
+import BattlefieldThemeArchiveDialog from "@/components/battlefield/dialogs/BattlefieldThemeArchiveDialog.vue";
 import BattlefieldScopeMapDialog from "@/components/battlefield/dialogs/BattlefieldScopeMapDialog.vue";
 import BattlefieldGlobalSpaceDialog from "@/components/battlefield/dialogs/BattlefieldGlobalSpaceDialog.vue";
 import BattlefieldParamDetailDialog from "@/components/battlefield/dialogs/BattlefieldParamDetailDialog.vue";
-import BattlefieldConfirmDialog from "@/components/battlefield/dialogs/BattlefieldConfirmDialog.vue";
 import type {
+  BattlefieldCreateWizardSubmit,
   BattlefieldScope,
   LongTermTheme,
   LongTermThemeEditPayload,
@@ -94,20 +108,18 @@ const router = useRouter();
 const configV1Visible = ref(false);
 const configV1Ref = ref<InstanceType<typeof BattlefieldConfigV1Section> | null>(null);
 
-const showCreate = ref(false);
-const showEditBattlefield = ref(false);
+const showBattlefieldWizard = ref(false);
+const battlefieldWizardMode = ref<"create" | "edit">("create");
+const showPublishPreview = ref(false);
+const showFocusRuleCheck = ref(false);
 const showThemeEdit = ref(false);
 const showThemeProgress = ref(false);
+const showThemeArchive = ref(false);
 const showScope = ref(false);
 const showGlobalSpace = ref(false);
 const showParamDetail = ref(false);
-const showConfirm = ref(false);
-
 const paramDetailLabel = ref("");
 const activeThemeId = ref<string | null>(null);
-const confirmTitle = ref("");
-const confirmMessage = ref("");
-const confirmKind = ref<"publish" | "archive">("publish");
 
 /**
  * 计算当前操作中的主题行。
@@ -141,58 +153,80 @@ function openConfigV1() {
   });
 }
 
-function onCreate(payload: { name: string; owner?: string }) {
-  store.createBattlefield(payload);
+function openCreateBattlefield() {
+  battlefieldWizardMode.value = "create";
+  showBattlefieldWizard.value = true;
+}
+
+function openEditBattlefield() {
+  battlefieldWizardMode.value = "edit";
+  showBattlefieldWizard.value = true;
+}
+
+function onWizardSaveDraft(payload: BattlefieldCreateWizardSubmit) {
+  if (battlefieldWizardMode.value === "edit") {
+    const id = store.selectedBattlefieldId;
+    if (!id) return;
+    store.updateBattlefieldFromWizard(id, payload);
+    ElMessage.success("已保存战场草稿（Mock）");
+    return;
+  }
+  store.createBattlefieldFromWizard(payload);
+  ElMessage.success("已保存战场草稿（Mock）");
+}
+
+async function onWizardCreateAndEnter(payload: BattlefieldCreateWizardSubmit) {
+  if (battlefieldWizardMode.value === "edit") {
+    const id = store.selectedBattlefieldId;
+    if (!id) return;
+    const { themeId } = store.updateBattlefieldFromWizard(id, payload);
+    const bf = store.selectedBattlefield;
+    if (!bf) return;
+    showBattlefieldWizard.value = false;
+    await nextTick();
+    ElMessage.success("已保存战场（Mock）");
+    navigateToSituationMonitor(bf.id, bf.name, themeId);
+    return;
+  }
+  const { battlefieldId, themeId } = store.createBattlefieldFromWizard(payload);
+  const bf = store.battlefields.find((b) => b.id === battlefieldId);
+  if (!bf) return;
+  showBattlefieldWizard.value = false;
+  await nextTick();
   ElMessage.success("已创建战场（Mock）");
+  navigateToSituationMonitor(bf.id, bf.name, themeId);
 }
 
-function onEditBattlefield(payload: {
-  name: string;
-  owner: string;
-  dataStatusLabel: string;
-  patrolConfigLabel: string;
-  focusTags: string[];
-}) {
-  const id = store.selectedBattlefieldId;
-  if (!id) return;
-  store.updateBattlefieldMeta(id, {
-    name: payload.name,
-    owner: payload.owner,
-    dataStatusLabel: payload.dataStatusLabel,
-    patrolConfigLabel: payload.patrolConfigLabel,
-  });
-  store.updateFocusContent(id, {
-    keywords: payload.focusTags,
-    excludes: store.selectedFocusContent?.excludes ?? [],
-  });
-  ElMessage.success("已保存战场信息（Mock）");
+function openPublishPreview() {
+  showPublishPreview.value = true;
 }
 
-function openPublishConfirm() {
-  confirmKind.value = "publish";
-  confirmTitle.value = "全量发布并应用";
-  confirmMessage.value = "确认将当前战场配置全量发布并应用？后期对接发布 API。";
-  showConfirm.value = true;
+function openFocusRuleCheck() {
+  showFocusRuleCheck.value = true;
+}
+
+function onFocusRuleViewPublishDiff() {
+  showFocusRuleCheck.value = false;
+  showPublishPreview.value = true;
+}
+
+function onPublishConfirm() {
+  const bfId = store.selectedBattlefieldId;
+  if (!bfId) return;
+  store.publishBattlefield(bfId);
+  ElMessage.success("已发布关注配置（Mock）");
 }
 
 function openArchiveTheme(themeId: string) {
   activeThemeId.value = themeId;
-  confirmKind.value = "archive";
-  confirmTitle.value = "归档主题";
-  confirmMessage.value = "确认归档该长期主题事件？";
-  showConfirm.value = true;
+  showThemeArchive.value = true;
 }
 
-function onConfirmAction() {
+function onArchiveThemeConfirm() {
   const bfId = store.selectedBattlefieldId;
-  if (!bfId) return;
-  if (confirmKind.value === "publish") {
-    store.publishBattlefield(bfId);
-    ElMessage.success("已发布（Mock）");
-  } else if (activeThemeId.value) {
-    store.archiveTheme(bfId, activeThemeId.value);
-    ElMessage.success("已归档（Mock）");
-  }
+  if (!bfId || !activeThemeId.value) return;
+  store.archiveTheme(bfId, activeThemeId.value);
+  ElMessage.success("已归档主题（Mock）");
 }
 
 function onScopeSubmit(scope: BattlefieldScope) {

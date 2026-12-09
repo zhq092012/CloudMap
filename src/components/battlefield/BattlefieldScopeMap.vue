@@ -39,6 +39,8 @@ let map: L.Map | null = null;
 let rectangle: L.Rectangle | null = null;
 let tileLayer: L.TileLayer | null = null;
 let geoLayer: L.GeoJSON | null = null;
+/** 组件已卸载时放弃异步 init，避免 Leaflet 向已移除的 DOM appendChild */
+let disposed = false;
 
 function boundsFromBbox(bbox: BattlefieldScopeBBox): L.LatLngBoundsExpression {
   return [
@@ -79,29 +81,7 @@ function syncRectangle() {
   }
 }
 
-async function initMap() {
-  if (!mapRoot.value || map) return;
-  await nextTick();
-  map = createBattlefieldLeafletMap(mapRoot.value, {
-    dragging: props.interactive,
-    scrollWheelZoom: props.interactive,
-    doubleClickZoom: props.interactive,
-  });
-  tileLayer = attachOfflineTileLayer(map);
-  geoLayer = await attachWorldGeoJsonLayer(map);
-  await nextTick();
-  map.whenReady(() => {
-    syncRectangle();
-  });
-}
-
-onMounted(() => {
-  initMap().catch((err) => {
-    console.error("[BattlefieldScopeMap] init failed:", err);
-  });
-});
-
-onBeforeUnmount(() => {
+function teardownMap() {
   if (map) {
     map.remove();
     map = null;
@@ -109,6 +89,41 @@ onBeforeUnmount(() => {
   rectangle = null;
   tileLayer = null;
   geoLayer = null;
+}
+
+async function initMap() {
+  if (!mapRoot.value || map || disposed) return;
+  await nextTick();
+  if (disposed || !mapRoot.value?.isConnected) return;
+  map = createBattlefieldLeafletMap(mapRoot.value, {
+    dragging: props.interactive,
+    scrollWheelZoom: props.interactive,
+    doubleClickZoom: props.interactive,
+  });
+  tileLayer = attachOfflineTileLayer(map);
+  geoLayer = await attachWorldGeoJsonLayer(map);
+  if (disposed || !mapRoot.value?.isConnected) {
+    teardownMap();
+    return;
+  }
+  await nextTick();
+  map.whenReady(() => {
+    if (!disposed) syncRectangle();
+  });
+}
+
+onMounted(() => {
+  disposed = false;
+  initMap().catch((err) => {
+    if (!disposed) {
+      console.error("[BattlefieldScopeMap] init failed:", err);
+    }
+  });
+});
+
+onBeforeUnmount(() => {
+  disposed = true;
+  teardownMap();
 });
 
 watch(

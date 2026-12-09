@@ -2,6 +2,10 @@
  * 战场管理 Mock 数据。
  * 后期替换为 API：GET/POST/PATCH /api/v1/battlefields（路径待后端确认）。
  */
+import {
+  DEFAULT_ANALYSIS_ONTOLOGY_ROWS,
+  DEFAULT_ANALYSIS_WORKFLOW_NODES,
+} from "@/mock/battlefieldAnalysisConfig";
 import type {
   Battlefield,
   LongTermTheme,
@@ -64,6 +68,8 @@ const DEFAULT_ANALYSIS_CONFIG: Battlefield["analysisDataConfig"] = {
     { id: "ds-2", name: "雷达航迹", active: false },
     { id: "ds-3", name: "开源情报 feed", active: true },
   ],
+  workflowNodes: DEFAULT_ANALYSIS_WORKFLOW_NODES.map((n) => ({ ...n })),
+  ontologyRows: DEFAULT_ANALYSIS_ONTOLOGY_ROWS.map((r) => ({ ...r })),
   versionRecords: [
     {
       version: "v2",
@@ -96,9 +102,11 @@ export function createInitialBattlefieldsMock(): Battlefield[] {
       scope: {
         crs: "WGS84",
         bbox: { south: 12, west: 24, north: 42, east: 65 },
+        displayLabel: "中东关注区 · 模板草案，非官方边界",
+        templatePresetId: "middle-east",
       },
       focusContent: {
-        keywords: ["海上安全", "通航公告", "航道", "港口状态"],
+        keywords: ["美国", "伊朗", "以色列", "通航公告", "设施状态"],
         excludes: [],
       },
       operationalStrategy: {

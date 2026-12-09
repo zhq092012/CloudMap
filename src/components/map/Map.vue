@@ -1,5 +1,5 @@
 <template>
-  <div id="world-map" class="w-screen h-full"></div>
+  <div id="world-map" ref="mapContainerRef" class="w-screen h-full"></div>
 
   <div class="map-topright">
     <div class="map-controls">
@@ -47,6 +47,10 @@ import { getCountryCenter } from "@/utils/countryCentroids";
 /** 设施类型定义 */
 type FacilityTypeDef = (typeof FACILITY_TYPES)[number];
 
+/** 地图挂载容器（避免仅用 id 在路由切换时取不到节点） */
+const mapContainerRef = ref<HTMLElement | null>(null);
+/** 组件是否仍处于挂载态（异步 loadFacilities 后需再判断） */
+let mapMountAlive = false;
 /** 地图实例 */
 let map: L.Map | null = null;
 /** 国界 GeoJSON 图层 */
@@ -878,6 +882,11 @@ const fetchWarningData = async () => {
  * 初始化地图
  */
 const initMap = async () => {
+  await nextTick();
+  const container = mapContainerRef.value;
+  if (!container?.isConnected) {
+    throw new Error("Map container not found.");
+  }
   // marker图标修复
   const DefaultIcon = L.icon({
     iconUrl: icon,
@@ -886,7 +895,7 @@ const initMap = async () => {
   });
   L.Marker.prototype.options.icon = DefaultIcon;
 
-  map = L.map("world-map", {
+  map = L.map(container, {
     zoomControl: false,//关闭缩放控件
     minZoom: 3,//最小缩放级别
     maxZoom: 12,//最大缩放级别
@@ -1178,6 +1187,7 @@ watch(aviationLoading, (loading) => {
 
 /** 挂载地图 */
 onMounted(async () => {
+  mapMountAlive = true;
   // 进入地图即开启全屏 loading，直到底图与数据全部就绪
   loadingStore.startMapLoading();
 
@@ -1192,12 +1202,16 @@ onMounted(async () => {
   try {
     /** 加载设施数据 */
     await homeStore.loadFacilities();
+    if (!mapMountAlive) return;
     /** 初始化地图 */
     await initMap();
+    if (!mapMountAlive) return;
     /** 加载异常事件数据到 warningMarkers */
     await fetchWarningData();
   } catch (e) {
-    console.error("[Map] init failed:", e);
+    if (mapMountAlive) {
+      console.error("[Map] init failed:", e);
+    }
   } finally {
     mapReady.value = true;
     /** 清除安全定时器 */
@@ -1208,6 +1222,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  mapMountAlive = false;
   /** 兜底：离开页面时无论如何关闭 loading 遮罩 */
   loadingStore.finishMapLoading();
   /** 清除地图视口 API */

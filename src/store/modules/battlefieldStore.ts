@@ -4,12 +4,17 @@
  */
 import { defineStore } from "pinia";
 import {
+  DEFAULT_ANALYSIS_ONTOLOGY_ROWS,
+  DEFAULT_ANALYSIS_WORKFLOW_NODES,
+} from "@/mock/battlefieldAnalysisConfig";
+import {
   createInitialBattlefieldsMock,
   DEFAULT_BATTLEFIELD_ID,
 } from "@/mock/battlefieldManagement";
 import type {
   AnalysisDataConfig,
   Battlefield,
+  BattlefieldCreateWizardSubmit,
   BattlefieldScope,
   FocusContent,
   LongTermTheme,
@@ -17,7 +22,11 @@ import type {
   LongTermThemeStatus,
   OperationalStrategy,
 } from "@/types/battlefieldManagement";
+import {
+  getScopePresetById,
+} from "@/utils/battlefieldCreateWizard";
 import { formatPatrolConfigLabel } from "@/utils/battlefieldDisplay";
+import { bumpBattlefieldVersionLabel } from "@/utils/battlefieldPublishPreview";
 import { isValidScopeBBox } from "@/utils/leafletOfflineMap";
 
 const DEFAULT_OPERATIONAL_STRATEGY: OperationalStrategy = {
@@ -134,11 +143,55 @@ function normalizeBattlefieldShape(bf: Battlefield, seed?: Battlefield) {
       ? structuredClone(seed.scope.bbox)
       : { south: 20, west: 30, north: 35, east: 50 };
   }
+  if (!bf.scope.displayLabel && seed?.scope?.displayLabel) {
+    bf.scope.displayLabel = seed.scope.displayLabel;
+  }
+  if (!bf.scope.templatePresetId && seed?.scope?.templatePresetId) {
+    bf.scope.templatePresetId = seed.scope.templatePresetId;
+  }
+  if (!bf.scope.boundaryGeoJson && seed?.scope?.boundaryGeoJson) {
+    bf.scope.boundaryGeoJson = seed.scope.boundaryGeoJson;
+  }
 
   for (const theme of bf.themes) {
     const seedTheme = seed?.themes.find((t) => t.id === theme.id);
     normalizeThemeShape(theme, seedTheme);
   }
+
+  normalizeAnalysisConfig(bf.analysisDataConfig, seed?.analysisDataConfig);
+}
+
+/** persist 旧 analysisDataConfig 补齐流程与本体字段 */
+function normalizeAnalysisConfig(cfg: AnalysisDataConfig, seed?: AnalysisDataConfig) {
+  if (!Array.isArray(cfg.capabilities)) {
+    cfg.capabilities = seed?.capabilities ? structuredClone(seed.capabilities) : [];
+  }
+  if (!Array.isArray(cfg.dataSources)) {
+    cfg.dataSources = seed?.dataSources ? structuredClone(seed.dataSources) : [];
+  }
+  if (!Array.isArray(cfg.versionRecords)) {
+    cfg.versionRecords = seed?.versionRecords ? structuredClone(seed.versionRecords) : [];
+  }
+  if (!Array.isArray(cfg.workflowNodes) || cfg.workflowNodes.length === 0) {
+    cfg.workflowNodes = seed?.workflowNodes
+      ? seed.workflowNodes.map((n) => ({ ...n }))
+      : DEFAULT_ANALYSIS_WORKFLOW_NODES.map((n) => ({ ...n }));
+  }
+  if (!Array.isArray(cfg.ontologyRows) || cfg.ontologyRows.length === 0) {
+    cfg.ontologyRows = seed?.ontologyRows
+      ? seed.ontologyRows.map((r) => ({ ...r }))
+      : DEFAULT_ANALYSIS_ONTOLOGY_ROWS.map((r) => ({ ...r }));
+  }
+}
+
+export function cloneAnalysisDataConfig(cfg: AnalysisDataConfig): AnalysisDataConfig {
+  return {
+    capabilities: cfg.capabilities.map((c) => ({ ...c })),
+    dataSources: cfg.dataSources.map((d) => ({ ...d })),
+    versionRecords: cfg.versionRecords.map((v) => ({ ...v })),
+    workflowNodes: cfg.workflowNodes.map((n) => ({ ...n })),
+    ontologyRows: cfg.ontologyRows.map((r) => ({ ...r })),
+  };
 }
 
 interface BattlefieldState {
@@ -274,33 +327,121 @@ export const useBattlefieldStore = defineStore("battlefield", {
     },
 
     /**
-     * 新建战场（Mock 本地写入）。
+     * 新建战场（简易入口，兼容旧调用）。
      */
     createBattlefield(payload: { name: string; owner?: string }) {
-      const id = `bf-${Date.now()}`;
+      return this.createBattlefieldFromWizard({
+        battlefieldName: payload.name,
+        themeName: "长期态势专题",
+        scopePresetId: "middle-east",
+        observationWindowHours: DEFAULT_OPERATIONAL_STRATEGY.observationWindowHours,
+        intentDescription: "新建战场简介待完善",
+        focusTags: [],
+        owner: payload.owner,
+      });
+    },
+
+    /**
+     * 新建战场三步向导提交：创建草稿战场 + 首个长期主题。
+     * @returns 新战场 id 与主题 id
+     */
+    createBattlefieldFromWizard(payload: BattlefieldCreateWizardSubmit): {
+      battlefieldId: string;
+      themeId: string;
+    } {
+      const preset = getScopePresetById(payload.scopePresetId);
+      const observationWindowHours = payload.observationWindowHours;
+      const operationalStrategy: OperationalStrategy = {
+        observationWindowHours,
+        updateIntervalMinutes: DEFAULT_OPERATIONAL_STRATEGY.updateIntervalMinutes,
+        assistanceMode: DEFAULT_OPERATIONAL_STRATEGY.assistanceMode,
+      };
+      const keywords = [
+        ...payload.focusTags,
+        ...(payload.supplementalKeywords ?? []),
+      ].filter(Boolean);
+      const battlefieldId = `bf-${Date.now()}`;
+      const themeId = `theme-${Date.now()}`;
+      const theme: LongTermTheme = {
+        id: themeId,
+        name: payload.themeName.trim(),
+        status: "active",
+        participants: "",
+        progressNotes: "",
+        purpose: payload.intentDescription.trim(),
+        keyFocus: [...payload.focusTags],
+        relatedKeywords: payload.supplementalKeywords ?? [],
+        themeKind: "long_situational_topic",
+        phase: "data_pending",
+        observationWindowHours,
+        scopeDisplayLabel: preset.label,
+        initialStatusLabel: "草稿",
+      };
       const bf: Battlefield = {
-        id,
-        name: payload.name.trim(),
-        overviewDescription: "新建战场简介待完善",
+        id: battlefieldId,
+        name: payload.battlefieldName.trim(),
+        overviewDescription: payload.intentDescription.trim(),
         owner: payload.owner?.trim() || "区域管理员",
         versionLabel: "v1",
         publishStatus: "draft",
         hasPendingChanges: true,
         dataStatusLabel: "待接入",
-        patrolConfigLabel: "近24小时 • 每60分钟",
+        patrolConfigLabel: formatPatrolConfigLabel(operationalStrategy),
         scope: {
           crs: "WGS84",
-          bbox: { south: 20, west: 30, north: 35, east: 50 },
+          bbox: { ...preset.bbox },
         },
-        focusContent: { keywords: [], excludes: [] },
-        operationalStrategy: structuredClone(DEFAULT_OPERATIONAL_STRATEGY),
+        focusContent: { keywords, excludes: [] },
+        operationalStrategy,
         analysisDataConfig: structuredClone(
           createInitialBattlefieldsMock()[0].analysisDataConfig,
         ),
-        themes: [],
+        themes: [theme],
       };
       this.battlefields.push(bf);
-      this.selectedBattlefieldId = id;
+      this.selectedBattlefieldId = battlefieldId;
+      return { battlefieldId, themeId };
+    },
+
+    /**
+     * 编辑战场：三步向导提交，更新聚合根与主长期主题（Mock）。
+     */
+    updateBattlefieldFromWizard(
+      battlefieldId: string,
+      payload: BattlefieldCreateWizardSubmit,
+    ): { battlefieldId: string; themeId: string | undefined } {
+      const idx = findBattlefieldIndex(this, battlefieldId);
+      if (idx < 0) throw new Error(`updateBattlefieldFromWizard: 未知战场 id=${battlefieldId}`);
+      const preset = getScopePresetById(payload.scopePresetId);
+      const bf = this.battlefields[idx];
+      const observationWindowHours = payload.observationWindowHours;
+      bf.name = payload.battlefieldName.trim();
+      bf.overviewDescription = payload.intentDescription.trim();
+      if (payload.owner?.trim()) {
+        bf.owner = payload.owner.trim();
+      }
+      bf.scope = { crs: "WGS84", bbox: { ...preset.bbox } };
+      bf.focusContent = {
+        keywords: [...payload.focusTags, ...(payload.supplementalKeywords ?? [])].filter(Boolean),
+        excludes: [...bf.focusContent.excludes],
+      };
+      bf.operationalStrategy = {
+        observationWindowHours,
+        updateIntervalMinutes: bf.operationalStrategy.updateIntervalMinutes,
+        assistanceMode: bf.operationalStrategy.assistanceMode,
+      };
+      bf.patrolConfigLabel = formatPatrolConfigLabel(bf.operationalStrategy);
+      const theme = bf.themes.find((t) => t.status === "active") ?? bf.themes[0];
+      if (theme) {
+        theme.name = payload.themeName.trim();
+        theme.purpose = payload.intentDescription.trim();
+        theme.keyFocus = [...payload.focusTags];
+        theme.relatedKeywords = payload.supplementalKeywords ?? [];
+        theme.observationWindowHours = observationWindowHours;
+        theme.scopeDisplayLabel = preset.label;
+      }
+      bf.hasPendingChanges = true;
+      return { battlefieldId, themeId: theme?.id };
     },
 
     /**
@@ -323,6 +464,18 @@ export const useBattlefieldStore = defineStore("battlefield", {
       const idx = findBattlefieldIndex(this, id);
       if (idx < 0) throw new Error(`publishBattlefield: 未知战场 id=${id}`);
       const bf = this.battlefields[idx];
+      const nextVersion = bumpBattlefieldVersionLabel(bf.versionLabel);
+      const operatedAt = new Date()
+        .toISOString()
+        .slice(0, 16)
+        .replace("T", " ");
+      bf.analysisDataConfig.versionRecords.unshift({
+        version: nextVersion,
+        description: "发布关注配置并全量应用",
+        operator: bf.owner,
+        operatedAt,
+      });
+      bf.versionLabel = nextVersion;
       bf.publishStatus = "published";
       bf.hasPendingChanges = false;
     },
@@ -371,7 +524,7 @@ export const useBattlefieldStore = defineStore("battlefield", {
     updateAnalysisDataConfig(id: string, config: AnalysisDataConfig) {
       const idx = findBattlefieldIndex(this, id);
       if (idx < 0) throw new Error(`updateAnalysisDataConfig: 未知战场 id=${id}`);
-      this.battlefields[idx].analysisDataConfig = structuredClone(config);
+      this.battlefields[idx].analysisDataConfig = cloneAnalysisDataConfig(config);
       this.battlefields[idx].hasPendingChanges = true;
     },
 

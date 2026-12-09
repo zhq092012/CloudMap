@@ -36,8 +36,14 @@ export interface BattlefieldScopeBBox {
 export interface BattlefieldScope {
   /** 坐标参考系，固定 WGS84 */
   crs: "WGS84";
-  /** 矩形范围 */
+  /** 矩形范围（地图预览与 Leaflet 外接框） */
   bbox: BattlefieldScopeBBox;
+  /** 范围展示名称 */
+  displayLabel?: string;
+  /** 区域模板 id（battlefieldCreateWizard 预设） */
+  templatePresetId?: string;
+  /** WGS84 边界 GeoJSON 草案（Polygon / MultiPolygon JSON 字符串） */
+  boundaryGeoJson?: string;
 }
 
 /** 战场关注内容（关注词 + 排除项，战场级唯一） */
@@ -95,14 +101,47 @@ export interface ConfigVersionRecord {
   operatedAt: string;
 }
 
+/** 分析流程节点类别（必需节点不可关闭） */
+export type AnalysisWorkflowNodeKind =
+  /** 必需核验节点 */
+  | "essential"
+  /** 可按战场启停的可配置节点 */
+  | "configurable";
+
+/** 分析协同流程中的单个 Agent 节点 */
+export interface AnalysisWorkflowNode {
+  /** 节点 id */
+  id: string;
+  /** Agent 展示名 */
+  agentName: string;
+  /** 节点职责副标题 */
+  subtitle: string;
+  /** 必需或可配置 */
+  kind: AnalysisWorkflowNodeKind;
+  /** 可配置节点是否纳入当前流程草案 */
+  enabled: boolean;
+}
+
+/** 数据来源与动态本体展示行 */
+export interface AnalysisOntologyRow {
+  /** 左侧标签 */
+  label: string;
+  /** 右侧说明 */
+  value: string;
+}
+
 /** 分析与数据配置（配置 v1 长页，战场级唯一） */
 export interface AnalysisDataConfig {
-  /** 分析能力列表 */
+  /** @deprecated 旧版能力栅格，迁移后保留只读兼容 */
   capabilities: AnalysisCapabilityItem[];
-  /** 数据来源列表 */
+  /** @deprecated 旧版数据来源表，迁移后保留只读兼容 */
   dataSources: DataSourceItem[];
-  /** 版本记录 */
+  /** 版本记录（发布后写入） */
   versionRecords: ConfigVersionRecord[];
+  /** 分析能力与人工确认流程节点 */
+  workflowNodes: AnalysisWorkflowNode[];
+  /** 数据来源与动态本体只读展示（Mock，后期接配置 API） */
+  ontologyRows: AnalysisOntologyRow[];
 }
 
 /** 长期主题类型（编辑弹窗下拉） */
@@ -192,6 +231,26 @@ export interface Battlefield {
   analysisDataConfig: AnalysisDataConfig;
   /** 下属长期主题事件 */
   themes: LongTermTheme[];
+}
+
+/** 新建战场三步向导提交体（Mock 写入 store） */
+export interface BattlefieldCreateWizardSubmit {
+  /** 战场名称 */
+  battlefieldName: string;
+  /** 首个长期主题名称 */
+  themeName: string;
+  /** 关注区域预设 id（见 battlefieldCreateWizard） */
+  scopePresetId: string;
+  /** 观察 / 查看窗口（小时） */
+  observationWindowHours: number;
+  /** 关注意图说明 */
+  intentDescription: string;
+  /** 重点关注词（展示标签） */
+  focusTags: string[];
+  /** 负责人 */
+  owner?: string;
+  /** 补充检索词 */
+  supplementalKeywords?: string[];
 }
 
 /** 左栏列表项可复用 Battlefield 的 id/name/元信息，不单独定义 Summary 以免与 store 分裂 */

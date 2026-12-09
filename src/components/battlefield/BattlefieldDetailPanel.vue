@@ -20,7 +20,7 @@
       <div class="bf-detail__head-actions">
         <el-button size="small" type="default" @click="emit('open-config-v1')">配置 v1</el-button>
         <el-button size="small" type="default" @click="emit('edit-battlefield')">编辑战场</el-button>
-        <el-button type="primary" size="small" @click="emit('publish')">全量发布并应用</el-button>
+        <el-button type="primary" size="small" @click="emit('publish')">查看修改并发布</el-button>
       </div>
     </div>
 
@@ -138,7 +138,7 @@
         <div class="bf-detail__panel-head">
           <span>战场范围</span>
           <span class="bf-detail__crs">WGS84</span>
-          <el-button link type="primary" size="small" @click="emit('adjust-scope')">调整</el-button>
+          <el-button link type="primary" size="small" @click="emit('adjust-scope')">调整范围</el-button>
         </div>
         <BattlefieldScopeMap :bbox="store.selectedScope?.bbox ?? null" />
       </div>
