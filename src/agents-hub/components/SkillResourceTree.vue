@@ -444,7 +444,7 @@ const selectedNode = computed<TreeNode | null>(() => {
           v-else-if="isEditing"
           :value="editDraft"
           spellcheck="false"
-          class="h-full w-full p-4 font-mono text-[12.5px] leading-relaxed bg-[#111827] text-[#cbd5e1] border-none outline-none resize-none"
+          class="h-full min-h-[80vh] w-full p-4 font-mono text-[12.5px] leading-relaxed bg-[#111827] text-[#cbd5e1] border-none outline-none resize-none overflow-auto"
           @input="editDraft = ($event.target as HTMLTextAreaElement).value"
         ></textarea>
 

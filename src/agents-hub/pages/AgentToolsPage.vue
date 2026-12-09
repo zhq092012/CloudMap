@@ -7,6 +7,13 @@
       <code>workspace/tools.json</code> 接入。这里的开关会改写该文件 —— 变更在下次启动会话时生效。
     </div>
 
+    <PlatformMcpSection
+      v-if="agent && agent.scope !== 'global'"
+      :agent-id="agentId!"
+      :can-edit="canEdit"
+      @change="bumpRefresh"
+    />
+
     <!-- active panel -->
     <div class="tl-body">
       <ToolsActivePanel
@@ -23,7 +30,9 @@
         <div class="tl-modal-head">
           <div class="tl-modal-title-wrap">
             <div class="tl-modal-title">配置工具</div>
-            <div class="tl-modal-sub">启用 / 停用内置工具，或新增一个 MCP 服务。</div>
+            <div class="tl-modal-sub">勾选启用 / 取消勾选停用。内置工具写入 tools.json 的 deny 列表；MCP
+              服务器：勾选 → 写入勾选集合（出现在 Active MCP）；取消勾选 → 从集合移除。
+              新增条目走 MCP tab 的「+ 新建服务器」。</div>
           </div>
           <button type="button" class="tl-close" @click="browseOpen = false">关闭</button>
         </div>
@@ -36,12 +45,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, inject } from 'vue';
+import { ref, inject, computed } from 'vue';
 import type { Ref } from 'vue';
 import ToolsActivePanel from './ToolsActivePanel.vue';
 import ToolsCatalogPanel from './ToolsCatalogPanel.vue';
+import PlatformMcpSection from './PlatformMcpSection.vue';
+import type { AgentDefinition } from '../types';
 
 const agentId = inject<Ref<string | undefined>>('agentHubId');
+const agent = inject<Ref<AgentDefinition | null>>('agentHubAgent');
+const canEdit = computed(() => (agent?.value)?.tierForCurrentUser === 'EDIT');
 
 const refreshKey = ref(0);
 const browseOpen = ref(false);
@@ -108,7 +121,10 @@ function bumpRefresh() {
   display: flex;
   flex-direction: column;
   width: min(820px, 92vw);
-  height: min(640px, 86vh);
+  /* 用 max-height 替代固定 height：内容短时弹窗收小，内容长时撑到最大高度
+     再让 .tl-modal-body 内部 overflow:auto 出滚动条（之前 overflow:hidden +
+     固定 height 导致长内容被截断且滚动不出去）。 */
+  max-height: min(760px, 86vh);
   overflow: hidden;
   border: 1px solid $border;
   border-radius: $radius-lg;
@@ -168,6 +184,6 @@ function bumpRefresh() {
   flex: 1;
   min-height: 0;
   position: relative;
-  overflow: hidden;
+  overflow: auto;   /* 长内容内部滚动，head 固定像素 */
 }
 </style>

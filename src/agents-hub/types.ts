@@ -154,6 +154,13 @@ export interface UserProfile {
 export interface ChatRequest {
   message: string;
   sessionKey?: string;
+  /**
+   * Op-profile: forwarded to backend `Msg.metadata`. Used by the auto-confirm
+   * retry path — when the backend returns an ASKING-pause, the next request is
+   * retried with `{ agentscope_confirm_results: [...] }` which the framework
+   * routes into `Msg.METADATA_CONFIRM_RESULTS`.
+   */
+  metadata?: Record<string, unknown>;
 }
 export type ChatEventType = 'token' | 'tool_call' | 'tool_result' | 'done' | 'error' | 'processing' | string;
 export interface ChatEvent {
@@ -165,6 +172,12 @@ export interface ChatEvent {
   toolResult?: string;
   error?: string;
   sessionKey?: string;
+  /**
+   * Tool-call id from the stream (used by the auto-confirm retry path).
+   * Present when the backend surfaces an ASKING-pause for a specific tool
+   * call so the frontend can send a ConfirmResult keyed to that id.
+   */
+  toolCallId?: string;
 }
 export interface CurrentSession {
   sessionKey: string | null;
@@ -309,21 +322,6 @@ export interface ToolsConfig {
   deny?: string[];
   mcpServers?: Record<string, McpServerConfig>;
 }
-export interface McpCatalogEntry {
-  id: string;
-  name: string;
-  description?: string;
-  transport: string;
-  url?: string;
-  command?: string;
-  args?: string[];
-  env?: Record<string, string>;
-  headers?: Record<string, string>;
-  queryParams?: Record<string, string>;
-  requiredEnv?: string[];
-  docsUrl?: string;
-}
-
 // ---- workspace ----
 export interface FileNode {
   name: string;
@@ -478,4 +476,70 @@ export interface TemplateDetail {
   description: string;
   tags: string[];
   files: TemplateFile[];
+}
+
+// ---- admin mcp servers (builder_mcp_server) ----
+export interface McpAdminServerView {
+  id: string;
+  name: string;
+  description?: string;
+  transport: string;
+  url?: string;
+  headers?: Record<string, string>;
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  queryParams?: Record<string, string>;
+  toolDefaults?: Record<string, unknown>;
+  readOnlyTools?: string[];
+  enabled: boolean;
+  referenceCount: number;
+}
+export interface McpAdminServerUpsert {
+  id?: string;
+  name: string;
+  description?: string;
+  transport: string;
+  url?: string | null;
+  command?: string | null;
+  args?: string[] | null;
+  env?: Record<string, string> | null;
+  queryParams?: Record<string, string> | null;
+  headers?: Record<string, string> | null;
+  toolDefaults?: Record<string, unknown> | null;
+  readOnlyTools?: string[] | null;
+  enabled?: boolean;
+}
+// ---- per-agent mcp install (POST /api/agents/{id}/mcp-servers) ----
+// Same field shape as McpAdminServerUpsert: the frontend can reuse a single form
+// for "MCP 仓库 → 创建" admin path and "配置工具 → 添加 MCP" agent-level path.
+// The difference is that here `id` must NOT collide with an existing
+// builder_mcp_server row (backend returns 409 otherwise).
+export interface AgentMcpAddRequest {
+  id: string;
+  name: string;
+  description?: string;
+  transport: string;
+  url?: string | null;
+  command?: string | null;
+  args?: string[] | null;
+  env?: Record<string, string> | null;
+  queryParams?: Record<string, string> | null;
+  headers?: Record<string, string> | null;
+  toolDefaults?: Record<string, unknown> | null;
+  enabled?: boolean;
+}
+// ---- per-agent platform mcp refs ----
+export interface PlatformMcpServerView {
+  id: string;
+  name: string;
+  description?: string;
+  transport: string;
+  /** HTTP/SSE/streamable-http servers */
+  url?: string;
+  /** stdio servers */
+  command?: string | null;
+  checked: boolean;
+  enabled: boolean;
+  toolDefaults?: Record<string, unknown>;
 }

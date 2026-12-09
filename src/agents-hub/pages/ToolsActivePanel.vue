@@ -39,7 +39,7 @@
           <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold uppercase tracking-wider flex-shrink-0 border"
             :class="t.source === 'built-in'
               ? 'bg-[rgba(59,130,246,0.12)] text-[#93c5fd] border-[rgba(59,130,246,0.45)]'
-              : 'bg-[rgba(16,185,129,0.12)] text-[#10b981] border-[rgba(16,185,129,0.35)]'">{{ t.source }}</span>
+              : 'bg-[rgba(16,185,129,0.12)] text-[#10b981] border-[rgba(16,185,129,0.35)]'">MCP</span>
           <div class="flex-1 min-w-0">
             <div class="font-semibold text-white text-[13px]">{{ t.name }}</div>
             <div v-if="t.description" class="text-[#9ca3af] text-[12.5px] mt-1 leading-relaxed">{{ t.description }}</div>
@@ -58,6 +58,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
 import * as api from '../api';
+import { sanitizePlatformMcpForConfig } from '../utils/toolsConfig';
 import type { ActiveTool, ActiveToolsResponse, ToolsConfig } from '../types';
 
 const props = defineProps<{ agentId: string; refreshKey: number }>();
@@ -102,17 +103,18 @@ async function load() {
 async function disableTool(t: ActiveTool) {
   actionErr.value = null;
   try {
-    const cfg: ToolsConfig = await api.fetchConfig(props.agentId);
     if (t.source === 'built-in') {
+      const cfg: ToolsConfig = await api.fetchConfig(props.agentId);
       const deny = new Set(cfg.deny ?? []);
       deny.add(t.name);
       cfg.deny = Array.from(deny);
+      await api.saveConfig(props.agentId, await sanitizePlatformMcpForConfig(props.agentId, cfg));
     } else {
-      const map = { ...(cfg.mcpServers ?? {}) };
-      delete map[t.name];
-      cfg.mcpServers = map;
+      // MCP 行：从 platform checked refs 解挂，不再动 tools.json（避免 409）
+      const pm = await api.getAgentPlatformMcp(props.agentId);
+      const next = pm.filter(s => s.id !== t.name).map(s => s.id);
+      await api.patchAgentMcpServerRefs(props.agentId, next);
     }
-    await api.saveConfig(props.agentId, cfg);
     emit('change');
   } catch (e) {
     actionErr.value = e instanceof Error ? e.message : 'Failed to update config';
