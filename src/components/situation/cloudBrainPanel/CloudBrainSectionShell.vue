@@ -1,21 +1,24 @@
 <template>
   <section class="cb-section">
-  <button
-    type="button"
-    class="cb-section__head"
-    :aria-expanded="expanded"
-    @click="expanded = !expanded"
-  >
-    <span class="cb-section__head-left">
-      <span v-if="icon" class="cb-section__icon" aria-hidden="true">{{ icon }}</span>
-      <span class="cb-section__title">{{ title }}</span>
-      <span v-if="badge" class="cb-section__badge">{{ badge }}</span>
-    </span>
-    <span class="cb-section__chevron" aria-hidden="true">{{ expanded ? "⌃" : "⌄" }}</span>
-  </button>
-  <div v-show="expanded" class="cb-section__body">
-    <slot />
-  </div>
+    <div class="cb-section__header">
+      <button
+        type="button"
+        class="cb-section__head"
+        :aria-expanded="expanded"
+        @click="expanded = !expanded"
+      >
+        <span class="cb-section__head-left">
+          <span v-if="icon" class="cb-section__icon" aria-hidden="true">{{ icon }}</span>
+          <span class="cb-section__title">{{ title }}</span>
+          <span v-if="badge" class="cb-section__badge">{{ badge }}</span>
+        </span>
+        <span class="cb-section__chevron" aria-hidden="true">{{ expanded ? "⌃" : "⌄" }}</span>
+      </button>
+      <slot name="header-action" />
+    </div>
+    <div v-show="expanded" class="cb-section__body">
+      <slot />
+    </div>
   </section>
 </template>
 
@@ -52,11 +55,18 @@ const expanded = ref(props.defaultExpanded);
   overflow: hidden;
 }
 
+.cb-section__header {
+  display: flex;
+  align-items: center;
+}
+
 .cb-section__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
   padding: 8px 10px;
   font-size: 12.5px;
   font-weight: 600;
@@ -85,6 +95,8 @@ const expanded = ref(props.defaultExpanded);
 
 .cb-section__title {
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .cb-section__badge {

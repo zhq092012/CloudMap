@@ -4,6 +4,17 @@
     icon="💬"
     :default-expanded="defaultExpanded"
   >
+    <template v-if="harnessUrl" #header-action>
+      <a
+        class="harness-link"
+        :href="harnessUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="智能体分析平台（在新标签页打开）"
+      >
+        智能体分析平台 <span aria-hidden="true">↗</span>
+      </a>
+    </template>
     <div class="terminal-panel">
       <div class="terminal-messages custom-scrollbar">
         <div
@@ -130,6 +141,19 @@ withDefaults(
   }>(),
   { defaultExpanded: true },
 );
+
+const configuredHarnessUrl = import.meta.env.VITE_HARNESS_URL?.trim();
+let harnessUrl: string | undefined;
+if (configuredHarnessUrl) {
+  try {
+    const url = new URL(configuredHarnessUrl);
+    if (url.protocol === "https:" || url.protocol === "http:") {
+      harnessUrl = url.href;
+    }
+  } catch {
+    // 地址未正确配置时不展示跳转入口。
+  }
+}
 
 /** Markdown 渲染：禁用原始 HTML，降低 XSS 风险 */
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
@@ -315,12 +339,31 @@ function handleChatEvent(evt: ChatEvent, replyMsg: ChatMessage) {
 </script>
 
 <style scoped>
+.harness-link {
+  flex-shrink: 0;
+  margin-right: 8px;
+  padding: 3px 8px;
+  color: #bfdbfe;
+  background: #172b46;
+  border: 1px solid #35547d;
+  border-radius: 4px;
+  font-size: 12px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.harness-link:hover,
+.harness-link:focus-visible {
+  color: #fff;
+  background: #24416a;
+}
+
 .terminal-panel {
   display: flex;
   flex-direction: column;
   margin-top: 8px;
-  min-height: 260px;
-  max-height: min(42vh, 380px);
+  min-height: min(260px, 42dvh);
+  max-height: min(42dvh, 380px);
   background: #111827;
   border: 1px solid #2d3a4d;
   border-radius: 6px;
@@ -329,7 +372,7 @@ function handleChatEvent(evt: ChatEvent, replyMsg: ChatMessage) {
 
 .terminal-messages {
   flex: 1 1 auto;
-  min-height: 160px;
+  min-height: 0;
   overflow-y: auto;
   padding: 12px;
 }

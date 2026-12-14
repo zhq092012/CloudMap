@@ -34,10 +34,9 @@
       />
       <!-- 重点关注区块 -->
       <KeyFocusSection :data="panelMock.keyFocus" @dismiss="onKeyFocusDismiss" />
-      <!-- 指挥终端区块 -->
-      <CommandTerminalSection class="rp-terminal-section" />
     </div>
 
+    <CommandTerminalSection class="mx-2.5 mb-2 shrink-0" />
   </div>
 </template>
 
@@ -142,16 +141,5 @@ const onKeyFocusDismiss = (id: string) => {
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: #3d4d64;
-}
-
-.rp-sections {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-/** 指挥终端固定在滚动列表最底部，避免被 flex 挤没 */
-.rp-terminal-section {
-  flex-shrink: 0;
-  margin-bottom: 4px;
 }
 </style>
