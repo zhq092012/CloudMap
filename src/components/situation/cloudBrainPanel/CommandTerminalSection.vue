@@ -7,15 +7,15 @@
     <div class="terminal-panel">
       <div class="terminal-messages custom-scrollbar">
         <div
-          v-if="osintAgentStatus !== 'ready'"
+          v-if="qaAgentStatus !== 'ready'"
           class="status-banner"
         >
-          <span v-if="osintAgentStatus === 'loading'" class="text-[#9ca3af]">正在连接开源情报分析师...</span>
-          <span v-else-if="osintAgentStatus === 'not-found'" class="text-amber-400/90">
-            未找到「开源情报分析师」Agent，请先在智能体中心创建。
+          <span v-if="qaAgentStatus === 'loading'" class="text-[#9ca3af]">正在连接智能问答Agent...</span>
+          <span v-else-if="qaAgentStatus === 'not-found'" class="text-amber-400/90">
+            未找到「智能问答Agent」，请先在智能体中心创建。
           </span>
-          <span v-else-if="osintAgentStatus === 'error'" class="text-rose-400/90">
-            连接失败：{{ osintAgentError }}
+          <span v-else-if="qaAgentStatus === 'error'" class="text-rose-400/90">
+            连接失败：{{ qaAgentError }}
           </span>
         </div>
 
@@ -33,7 +33,7 @@
             </svg>
           </div>
           <p class="hint">
-            通过自然语言及多模态信息输入，调度多领域专家 Agent，进行网阅、分析、研判、指令的协同指挥。
+            通过自然语言向智能问答Agent提问，获取开源情报、态势研判与异常征候方面的专业解答。
           </p>
           <div class="prompt-list">
             <button
@@ -56,7 +56,7 @@
             :class="msg.sender === 'user' ? 'message-row--user' : 'message-row--assistant'"
           >
             <div class="message-meta">
-              {{ msg.sender === "user" ? "您" : "开源情报分析师" }} ({{ msg.timestamp }})
+              {{ msg.sender === "user" ? "您" : CLOUD_BRAIN_AGENT_LABEL }} ({{ msg.timestamp }})
             </div>
             <div class="message-bubble" :class="msg.sender === 'user' ? 'message-bubble--user' : 'message-bubble--assistant'">
               <div v-if="msg.sender === 'user'" class="whitespace-pre-wrap">{{ msg.content }}</div>
@@ -75,8 +75,8 @@
           <input
             v-model="chatInput"
             type="text"
-            :disabled="isStreaming || osintAgentStatus !== 'ready'"
-            :placeholder="isStreaming ? '开源情报分析师思考中…' : '请输入您想了解的问题'"
+            :disabled="isStreaming || qaAgentStatus !== 'ready'"
+            :placeholder="isStreaming ? '智能问答思考中…' : '请输入您想了解的问题'"
             class="terminal-input"
             @keyup.enter="handleSend"
           />
@@ -94,8 +94,8 @@
             <button
               type="button"
               class="send-btn"
-              :class="{ 'send-btn--active': chatInput.trim() && !isStreaming && osintAgentStatus === 'ready' }"
-              :disabled="!chatInput.trim() || isStreaming || osintAgentStatus !== 'ready'"
+              :class="{ 'send-btn--active': chatInput.trim() && !isStreaming && qaAgentStatus === 'ready' }"
+              :disabled="!chatInput.trim() || isStreaming || qaAgentStatus !== 'ready'"
               aria-label="发送"
               @click="handleSend"
             >
@@ -117,6 +117,11 @@ import { ElMessage } from "element-plus";
 import CloudBrainSectionShell from "./CloudBrainSectionShell.vue";
 import { listAgents, stream, currentSession, turns } from "@/agents-hub/api";
 import type { ChatEvent } from "@/agents-hub/types";
+import {
+  CLOUD_BRAIN_AGENT_LABEL,
+  CLOUD_BRAIN_SESSION_STORAGE_KEY,
+  resolveCloudBrainAgentId,
+} from "@/constants/cloudBrainAgent";
 
 withDefaults(
   defineProps<{
@@ -125,11 +130,6 @@ withDefaults(
   }>(),
   { defaultExpanded: true },
 );
-
-/** 开源情报分析师 Agent 显示名 */
-const OSINT_AGENT_NAME = "开源情报分析师";
-/** 会话 key 本地存储键 */
-const SESSION_STORAGE_KEY = "cloudmap_osint_session";
 
 /** Markdown 渲染：禁用原始 HTML，降低 XSS 风险 */
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
@@ -142,9 +142,9 @@ const renderMarkdown = (src: string) => md.render(src || "");
 
 const chatInput = ref("");
 const isStreaming = ref(false);
-const osintAgentId = ref<string | null>(null);
-const osintAgentStatus = ref<"loading" | "ready" | "not-found" | "error">("loading");
-const osintAgentError = ref("");
+const qaAgentId = ref<string | null>(null);
+const qaAgentStatus = ref<"loading" | "ready" | "not-found" | "error">("loading");
+const qaAgentError = ref("");
 const sessionKey = ref<string | null>(null);
 
 /** 空态推荐问题 */
@@ -178,34 +178,33 @@ const formatTime = () => {
  */
 function persistSessionKey(key: string | null) {
   try {
-    if (key) localStorage.setItem(SESSION_STORAGE_KEY, key);
-    else localStorage.removeItem(SESSION_STORAGE_KEY);
+    if (key) localStorage.setItem(CLOUD_BRAIN_SESSION_STORAGE_KEY, key);
+    else localStorage.removeItem(CLOUD_BRAIN_SESSION_STORAGE_KEY);
   } catch {
     /* ignore quota */
   }
 }
 
-/** 解析并连接开源情报分析师 Agent */
-async function resolveOsintAgent() {
-  osintAgentStatus.value = "loading";
-  osintAgentError.value = "";
+/** 解析并连接智能体中心的「智能问答Agent」 */
+async function resolveCloudBrainAgent() {
+  qaAgentStatus.value = "loading";
+  qaAgentError.value = "";
   try {
     const agents = await listAgents();
-    const agent = agents.find(
-      (a) => a.name === OSINT_AGENT_NAME || a.name?.includes(OSINT_AGENT_NAME),
-    );
-    if (!agent?.id) {
-      osintAgentStatus.value = "not-found";
+    const agentId = resolveCloudBrainAgentId(agents);
+    if (!agentId) {
+      qaAgentStatus.value = "not-found";
       return;
     }
-    osintAgentId.value = agent.id;
-    osintAgentStatus.value = "ready";
+    qaAgentId.value = agentId;
+    qaAgentStatus.value = "ready";
 
     try {
-      const sess = await currentSession(agent.id);
-      sessionKey.value = sess.sessionKey || localStorage.getItem(SESSION_STORAGE_KEY) || null;
+      const sess = await currentSession(agentId);
+      sessionKey.value =
+        sess.sessionKey || localStorage.getItem(CLOUD_BRAIN_SESSION_STORAGE_KEY) || null;
       if (sessionKey.value && sess.exists) {
-        const list = await turns(agent.id, sessionKey.value);
+        const list = await turns(agentId, sessionKey.value);
         messages.value = list
           .filter((t) => t.role === "USER" || t.role === "ASSISTANT")
           .map((t) => ({
@@ -218,13 +217,13 @@ async function resolveOsintAgent() {
       sessionKey.value = null;
     }
   } catch (e: unknown) {
-    osintAgentStatus.value = "error";
-    osintAgentError.value = e instanceof Error ? e.message : String(e);
+    qaAgentStatus.value = "error";
+    qaAgentError.value = e instanceof Error ? e.message : String(e);
   }
 }
 
 onMounted(() => {
-  void resolveOsintAgent();
+  void resolveCloudBrainAgent();
 });
 
 /**
@@ -241,8 +240,8 @@ const handleSend = async () => {
   const query = chatInput.value.trim();
   if (!query) return;
 
-  if (!osintAgentId.value) {
-    ElMessage.warning("开源情报分析师 Agent 尚未就绪，请稍后重试");
+  if (!qaAgentId.value) {
+    ElMessage.warning("智能问答Agent 尚未就绪，请稍后重试");
     return;
   }
 
@@ -264,7 +263,7 @@ const handleSend = async () => {
   isStreaming.value = true;
 
   try {
-    for await (const evt of stream(osintAgentId.value, {
+    for await (const evt of stream(qaAgentId.value, {
       message: query,
       sessionKey: sessionKey.value ?? undefined,
     })) {
@@ -285,7 +284,7 @@ const handleSend = async () => {
 function handleChatEvent(evt: ChatEvent, replyMsg: ChatMessage) {
   switch (evt.type) {
     case "processing":
-      replyMsg.content = `⏳ 联系分析师中...${evt.message || ""}`;
+      replyMsg.content = `⏳ 智能问答处理中...${evt.message || ""}`;
       break;
     case "token":
       replyMsg.content += evt.data || "";

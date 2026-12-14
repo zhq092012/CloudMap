@@ -542,4 +542,8 @@ export interface PlatformMcpServerView {
   checked: boolean;
   enabled: boolean;
   toolDefaults?: Record<string, unknown>;
+  /** 平台管理员声明的只读工具（API）清单，作为「执行前预取」下拉的候选项 */
+  readOnlyTools?: string[];
+  /** 本 agent 为该 server 选中的预取工具（API）；未选为 null */
+  prefetchTool?: string | null;
 }

@@ -308,10 +308,49 @@ export const useBattlefieldStore = defineStore("battlefield", {
     },
 
     /**
-     * 从后端拉取战场列表（占位，后期对接 API）。
+     * 从后端拉取战场列表；后端不可用时回退 Mock，保证页面可用。
      */
     async loadBattlefields() {
-      throw new Error("loadBattlefields: 请对接 listBattlefields API 后实现");
+      try {
+        const { listBattlefields } = await import("@/api/battlefieldManagement");
+        const list = await listBattlefields();
+        this.battlefields = cloneBattlefields(list);
+        this.listLoaded = true;
+        for (const bf of this.battlefields) {
+          normalizeBattlefieldShape(bf);
+        }
+        if (!this.selectedBattlefieldId || !this.battlefields.some((b) => b.id === this.selectedBattlefieldId)) {
+          this.selectedBattlefieldId = this.battlefields[0]?.id ?? DEFAULT_BATTLEFIELD_ID;
+        }
+      } catch (error) {
+        console.warn("[battlefieldStore] API 加载失败，回退 Mock 数据:", error);
+        this.loadBattlefieldsFromMock();
+      }
+    },
+
+    /** 用后端返回的最新聚合根替换本地对象。 */
+    replaceBattlefield(battlefield: Battlefield) {
+      const idx = findBattlefieldIndex(this, battlefield.id);
+      if (idx < 0) {
+        this.battlefields.push(structuredClone(battlefield));
+        this.selectedBattlefieldId = battlefield.id;
+        return;
+      }
+      this.battlefields[idx] = structuredClone(battlefield);
+    },
+
+    /**
+     * 从本地列表移除战场（后端删除成功后调用）。
+     * 若删除的是当前选中项，自动切到列表第一项；列表清空时置为 null。
+     * @param id 战场 id
+     */
+    removeBattlefield(id: string) {
+      const idx = findBattlefieldIndex(this, id);
+      if (idx < 0) return;
+      this.battlefields.splice(idx, 1);
+      if (this.selectedBattlefieldId === id) {
+        this.selectedBattlefieldId = this.battlefields[0]?.id ?? null;
+      }
     },
 
     /**

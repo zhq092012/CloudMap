@@ -254,3 +254,33 @@ export interface BattlefieldCreateWizardSubmit {
 }
 
 /** 左栏列表项可复用 Battlefield 的 id/name/元信息，不单独定义 Summary 以免与 store 分裂 */
+
+/** 后端「一句话创建战场」返回的可编辑草稿（与前端向导第二步字段一致） */
+export interface BattlefieldSentenceDraft {
+  battlefieldName: string;
+  themeName: string;
+  scopePresetId: string;
+  observationWindowHours: number;
+  intentDescription: string;
+  focusTags: string[];
+  owner: string;
+  supplementalKeywords: string[];
+}
+
+/** 一句话意图解析结果（含可行性评估） */
+export interface BattlefieldSentenceAnalysis {
+  feasible: boolean;
+  confidence: number;
+  clarifications: string[];
+  draft: BattlefieldSentenceDraft;
+}
+
+/** 直接创建的结果：后端返回扁平的解析草稿（含可行性字段）+ 落库后的战场 */
+export interface BattlefieldFromSentenceResult {
+  draft: BattlefieldSentenceDraft & {
+    feasible: boolean;
+    confidence: number;
+    clarifications: string[];
+  };
+  battlefield: Battlefield;
+}

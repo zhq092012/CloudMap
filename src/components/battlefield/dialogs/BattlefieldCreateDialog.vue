@@ -243,7 +243,9 @@
  * 新建/编辑战场共用三步向导弹窗：描述意图 → 确认范围与关注 → 预览态势效果。
  */
 import { computed, reactive, ref, watch } from "vue";
+import { ElMessage } from "element-plus";
 import type { Battlefield, BattlefieldCreateWizardSubmit } from "@/types/battlefieldManagement";
+import { previewBattlefieldFromSentence } from "@/api/battlefieldManagement";
 import BattlefieldScopeMap from "@/components/battlefield/BattlefieldScopeMap.vue";
 import {
   BATTLEFIELD_CREATE_FOCUS_OPTIONS,
@@ -253,6 +255,7 @@ import {
   buildStep2DraftFromIntent,
   focusIdsToLabels,
   getScopePresetById,
+  matchFocusIdsFromKeywords,
   parseSupplementalKeywords,
   type BattlefieldCreateStep2Draft,
 } from "@/utils/battlefieldCreateWizard";
@@ -448,8 +451,30 @@ function applyQuickStart(qs: (typeof quickStarts)[number]) {
   intentText.value = qs.intentTemplate;
 }
 
-function goStep2() {
-  const draft = buildStep2DraftFromIntent(intentText.value, quickStartId.value);
+async function goStep2() {
+  let draft = buildStep2DraftFromIntent(intentText.value, quickStartId.value);
+  try {
+    // 优先调用后端「战场构建规划师」的一句话解析；失败时回退前端本地规则
+    const analysis = await previewBattlefieldFromSentence(intentText.value, draft.owner);
+    draft = {
+      battlefieldName: analysis.draft.battlefieldName || draft.battlefieldName,
+      themeName: analysis.draft.themeName || draft.themeName,
+      scopePresetId: analysis.draft.scopePresetId || draft.scopePresetId,
+      observationWindowHours: analysis.draft.observationWindowHours || draft.observationWindowHours,
+      intentDescription: analysis.draft.intentDescription || draft.intentDescription,
+      selectedFocusIds: matchFocusIdsFromKeywords(analysis.draft.focusTags),
+      supplementalKeywords:
+        analysis.draft.supplementalKeywords.join("，") || draft.supplementalKeywords,
+      owner: analysis.draft.owner || draft.owner,
+    };
+    if (!analysis.feasible || analysis.clarifications.length > 0) {
+      ElMessage.warning(
+        analysis.clarifications[0] ?? "意图信息有限，已生成默认草稿，请核对后再创建。",
+      );
+    }
+  } catch (error) {
+    console.warn("[BattlefieldCreateDialog] 智能体解析失败，使用本地规则:", error);
+  }
   if (props.mode === "edit") {
     draft.battlefieldName = step2.battlefieldName || draft.battlefieldName;
     draft.themeName = step2.themeName || draft.themeName;

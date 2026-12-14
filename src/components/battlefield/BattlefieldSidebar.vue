@@ -24,6 +24,15 @@
             {{ item.publishStatus === "draft" ? "草稿" : "已发布" }}
           </div>
         </div>
+        <button
+          type="button"
+          class="bf-sidebar__delete"
+          title="删除战场"
+          aria-label="删除战场"
+          @click.stop="emit('delete-battlefield', item.id)"
+        >
+          ×
+        </button>
       </li>
     </ul>
   </aside>
@@ -36,6 +45,10 @@
  */
 import { computed, ref } from "vue";
 import { useBattlefieldStore } from "@/store/modules/battlefieldStore";
+
+const emit = defineEmits<{
+  "delete-battlefield": [id: string];
+}>();
 
 const store = useBattlefieldStore();
 const keyword = ref("");
@@ -117,15 +130,52 @@ const filtered = computed(() => {
   }
 }
 
+.bf-sidebar__body {
+  flex: 1;
+  min-width: 0;
+}
+
 .bf-sidebar__name {
+  overflow: hidden;
   font-size: 0.92rem;
   font-weight: 600;
   color: $bf-text;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bf-sidebar__meta {
   margin-top: 4px;
   font-size: 0.75rem;
   color: $bf-text-muted;
+}
+
+.bf-sidebar__delete {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  font-size: 16px;
+  line-height: 20px;
+  color: $bf-text-muted;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, color 0.15s, background 0.15s;
+
+  &:hover {
+    color: #ff6b6b;
+    background: rgba(255, 107, 107, 0.14);
+  }
+
+  &:focus-visible {
+    opacity: 1;
+    outline: 1px solid $bf-accent;
+  }
+}
+
+.bf-sidebar__item:hover .bf-sidebar__delete,
+.bf-sidebar__item.is-active .bf-sidebar__delete {
+  opacity: 1;
 }
 </style>

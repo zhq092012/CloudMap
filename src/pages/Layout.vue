@@ -100,7 +100,8 @@ const navItems: NavItem[] = [
   { key: "anomaly", label: "异常征候", path: "/anomaly" },
   { key: "analysis", label: "深度分析", path: "/deepanalysis" },
   { key: "agents", label: "智能体中心", path: "/agents-hub" },
-  { key: "knowledge", label: "知识库", path: "/knowledge" },
+  // 知识库功能暂时停用：隐藏顶部页签入口；恢复时取消下面这行注释即可
+  // { key: "knowledge", label: "知识库", path: "/knowledge" },
   { key: "skills-repo", label: "技能仓库", path: "/skills-repo" },
   { key: "mcp-repo", label: "MCP 仓库", path: "/mcp-servers" },
   // { key: "settings", label: "设置", path: "" },

@@ -329,7 +329,27 @@ function expandText(logItem: any): string {
   } else if (logItem?.kind === "agent-input") {
     const d = (logItem.data ?? {}) as Record<string, any>;
     let c = typeof d.prompt === "string" ? d.prompt : "";
-    if (typeof d.knowledgeGraph === "string" && d.knowledgeGraph.trim()) {
+    if (d.mcpPrefetch === true) {
+      const parts: string[] = ["—— MCP 预取执行明细（agent 分析前） ——"];
+      const reports = Array.isArray(d.mcpPrefetchReports) ? d.mcpPrefetchReports : [];
+      if (reports.length === 0) parts.push("（无预取记录）");
+      for (const r of reports) {
+        const bits = [
+          `[${r?.status ?? "?"}] ${r?.serverId ?? "?"}/${r?.toolName ?? "?"}`,
+          typeof r?.elapsedMs === "number" ? `${r.elapsedMs}ms` : "",
+          typeof r?.summaryChars === "number" && r.summaryChars > 0 ? `摘要 ${r.summaryChars} 字` : "",
+          r?.reason ? `原因：${r.reason}` : "",
+        ].filter(Boolean);
+        parts.push(bits.join("  "));
+      }
+      const summary = typeof d.mcpPrefetchSummary === "string" ? d.mcpPrefetchSummary : "";
+      if (summary) {
+        parts.push("", "—— 已整理并加入本轮输入的 MCP 资料要点 ——", summary);
+      } else {
+        parts.push("", "（本次未取到可注入的 MCP 资料）");
+      }
+      c = parts.join("\n");
+    } else if (typeof d.knowledgeGraph === "string" && d.knowledgeGraph.trim()) {
       // prompt 本体已内嵌同一段知识图谱参考时不重复追加；仅当 prompt 缺失或被 8000 字截断导致 KG 段缺失时补充展示
       if (!c.includes(d.knowledgeGraph)) {
         const n =

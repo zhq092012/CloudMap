@@ -38,6 +38,30 @@
               <code>{{ key }}: {{ formatVal(val) }}</code>
             </li>
           </ul>
+          <!-- 勾选后选择「使用哪个 API」：执行前预取工具（只读），随勾选一起保存 -->
+          <div v-if="row.checked" class="pm-prefetch">
+            <div class="pm-prefetch-label">使用 API（执行前预取）</div>
+            <div class="pm-prefetch-row">
+              <select
+                class="pm-select"
+                :value="row.prefetchTool ?? ''"
+                :disabled="!canEdit"
+                @change="setPrefetchTool(row, $event)"
+              >
+                <option value="">不预取（由模型按需调用）</option>
+                <option v-for="t in row.readOnlyTools ?? []" :key="t" :value="t">{{ t }}</option>
+                <option
+                  v-if="row.prefetchTool && !(row.readOnlyTools ?? []).includes(row.prefetchTool)"
+                  :key="`stale-${row.prefetchTool}`"
+                  :value="row.prefetchTool"
+                >{{ row.prefetchTool }}（已从只读清单移除）</option>
+              </select>
+              <span v-if="!(row.readOnlyTools ?? []).length" class="pm-prefetch-warn">
+                该服务未声明只读工具，请到 MCP 仓库配置
+              </span>
+              <span v-else class="pm-prefetch-hint">每次调用 agent 前自动查询并注入上下文</span>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -62,8 +86,26 @@ const err = ref('');
 
 // last-flushed snapshot (for no-op detection + rollback)
 const lastFlushedIds = ref<Set<string>>(new Set());
+const lastFlushedPrefetch = ref<Record<string, string>>({});
 
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** 当前已勾选 server 的预取工具配置（只提交已勾选且选了只读工具的 server）。 */
+function collectPrefetch(rows: PlatformMcpServerView[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const s of rows) {
+    if (s.checked && s.prefetchTool && (s.readOnlyTools ?? []).includes(s.prefetchTool)) {
+      out[s.id] = s.prefetchTool;
+    }
+  }
+  return out;
+}
+
+function samePrefetch(a: Record<string, string>, b: Record<string, string>): boolean {
+  const ak = Object.keys(a);
+  const bk = Object.keys(b);
+  return ak.length === bk.length && ak.every(k => a[k] === b[k]);
+}
 
 async function load() {
   loading.value = true;
@@ -74,6 +116,7 @@ async function load() {
     const data = await getAgentPlatformMcp(props.agentId);
     items.value = data;
     lastFlushedIds.value = new Set(data.filter(s => s.checked).map(s => s.id));
+    lastFlushedPrefetch.value = collectPrefetch(data);
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     // 404 means the agent is global (or unresolvable) — silent
@@ -98,6 +141,18 @@ function toggle(row: PlatformMcpServerView) {
   scheduleFlush();
 }
 
+/** 选择该 MCP server 执行前预取使用的 API（只读工具）；空串表示不预取。 */
+function setPrefetchTool(row: PlatformMcpServerView, event: Event) {
+  if (!props.canEdit) return;
+  const tool = (event.target as HTMLSelectElement).value || null;
+  const idx = items.value.findIndex(r => r.id === row.id);
+  if (idx === -1) return;
+  const next = [...items.value];
+  next[idx] = { ...next[idx], prefetchTool: tool };
+  items.value = next;
+  scheduleFlush();
+}
+
 function scheduleFlush() {
   if (pendingTimer) clearTimeout(pendingTimer);
   pendingTimer = setTimeout(flush, 600);
@@ -107,20 +162,28 @@ async function flush() {
   if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
   const currentIds = items.value.filter(s => s.checked).map(s => s.id);
   const currentSet = new Set(currentIds);
+  const currentPrefetch = collectPrefetch(items.value);
   // no-op? (length equality between two sets implies full set equality,
   // so `current ⊆ last` + equal lengths ⇒ `current === last` ⇒ `last ⊆ current`)
   const isNoop =
     currentIds.length === lastFlushedIds.value.size &&
-    [...currentIds].every(id => lastFlushedIds.value.has(id));
+    [...currentIds].every(id => lastFlushedIds.value.has(id)) &&
+    samePrefetch(currentPrefetch, lastFlushedPrefetch.value);
   if (isNoop) return;
   try {
-    await patchAgentMcpServerRefs(props.agentId, currentIds);
+    await patchAgentMcpServerRefs(props.agentId, currentIds, currentPrefetch);
     lastFlushedIds.value = currentSet;
+    lastFlushedPrefetch.value = currentPrefetch;
     emit('change');
   } catch (e: unknown) {
-    // rollback: reset checked from lastFlushedIds
+    // rollback: reset checked + prefetchTool from lastFlushed snapshot
     const prev = lastFlushedIds.value;
-    items.value = items.value.map(s => ({ ...s, checked: prev.has(s.id) }));
+    const prevPrefetch = lastFlushedPrefetch.value;
+    items.value = items.value.map(s => ({
+      ...s,
+      checked: prev.has(s.id),
+      prefetchTool: prevPrefetch[s.id] ?? null,
+    }));
     err.value = e instanceof Error ? e.message : '保存勾选失败';
   }
 }
@@ -155,6 +218,7 @@ watch(() => props.agentId, (newId, oldId) => {
   if (newId && newId !== oldId) {
     items.value = [];
     lastFlushedIds.value = new Set();
+    lastFlushedPrefetch.value = {};
     visible.value = true;
     load();
   }
@@ -340,5 +404,56 @@ onBeforeUnmount(() => {
     font-family: ui-monospace, SFMono-Regular, monospace;
     color: $accent-text;
   }
+}
+
+.pm-prefetch {
+  margin-top: 9px;
+  padding: 9px 10px;
+  border: 1px solid $accent-line;
+  border-radius: $radius-sm;
+  background: rgba(59, 130, 246, 0.06);
+}
+
+.pm-prefetch-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: $text-2;
+  margin-bottom: 6px;
+}
+
+.pm-prefetch-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pm-select {
+  min-width: 210px;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid $border-strong;
+  border-radius: $radius-sm;
+  background: $bg-sunken;
+  color: $text;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  cursor: pointer;
+
+  &:focus { outline: none; border-color: $accent-line; }
+  &:disabled { cursor: not-allowed; opacity: 0.55; }
+
+  option { background: $bg-panel; color: $text; }
+}
+
+.pm-prefetch-hint {
+  font-size: 11px;
+  color: $text-3;
+}
+
+.pm-prefetch-warn {
+  font-size: 11px;
+  color: $orange-text;
 }
 </style>

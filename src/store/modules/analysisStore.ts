@@ -229,10 +229,26 @@ export const useAnalysisStore = defineStore("analysis", {
       });
     },
 
-    /* agent-input 事件的可展开条目：调用 agent 前实际发给它的完整输入（+知识图谱参考段落） */
+    /* agent-input 事件的可展开条目：调用 agent 前实际发给它的完整输入（+知识图谱参考 / MCP 预取资料段落） */
     pushAgentInputLog(data: Record<string, any>) {
       const prompt = typeof data?.prompt === "string" ? data.prompt : "";
       const name = data?.agentName ?? data?.agentId ?? "?";
+      if (data?.mcpPrefetch === true) {
+        const detail = Array.isArray(data.mcpPrefetchReports) ? data.mcpPrefetchReports : [];
+        const ok = detail.filter((r: any) => r?.status === "SUCCESS").length;
+        const summary = typeof data.mcpPrefetchSummary === "string" ? data.mcpPrefetchSummary : "";
+        commitProgressLog(this.progressLogs, {
+          time: new Date().toLocaleTimeString(),
+          text: `Agent《${name}》分析前 MCP 预取：${detail.length} 项，成功 ${ok} 项${
+            summary ? `，${summary.length} 字要点` : "（未取到结果）"
+          }（点击展开）`,
+          type: "info",
+          kind: "agent-input",
+          data,
+          expanded: false,
+        });
+        return;
+      }
       let text = `Agent《${name}》输入：${firstLine(prompt, 60) || "（无文本）"}`;
       if (data?.promptTruncated === true && typeof data?.promptTotalChars === "number") {
         text += `（共 ${data.promptTotalChars} 字，已截断）`;

@@ -562,10 +562,21 @@ export async function getAgentPlatformMcp(agentId: string): Promise<PlatformMcpS
   if (!res.ok) throw await readError(res, 'Failed to load platform MCP list');
   return res.json();
 }
-export async function patchAgentMcpServerRefs(agentId: string, mcpServerIds: string[]): Promise<AgentDefinition> {
+/**
+ * PATCH /{agentId}/mcp-server-refs
+ * `mcpServerIds` 是全量替换；`mcpPrefetch` 省略/null 时后端保留原配置，传 {} 表示清空，
+ * 传 {"<serverId>": "<toolName>"} 表示设置该 server 执行前预取使用的 API。
+ */
+export async function patchAgentMcpServerRefs(
+  agentId: string,
+  mcpServerIds: string[],
+  mcpPrefetch?: Record<string, string> | null,
+): Promise<AgentDefinition> {
+  const body: Record<string, unknown> = { mcpServerIds };
+  if (mcpPrefetch !== undefined) body.mcpPrefetch = mcpPrefetch;
   const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}/mcp-server-refs`, {
     method: 'PATCH', headers: jsonHeaders(),
-    body: JSON.stringify({ mcpServerIds }),
+    body: JSON.stringify(body),
   });
   if (!res.ok) throw await readError(res, 'Failed to save MCP refs');
   return res.json();

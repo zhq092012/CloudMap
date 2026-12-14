@@ -4,7 +4,7 @@
     <BattlefieldPageHeader @global-space="showGlobalSpace = true" @create="openCreateBattlefield" />
 
     <div class="bf-page__layout">
-      <BattlefieldSidebar class="bf-page__sidebar" />
+      <BattlefieldSidebar class="bf-page__sidebar" @delete-battlefield="onDeleteBattlefield" />
       <main class="bf-page__main">
         <BattlefieldDetailPanel
           @open-config-v1="openConfigV1"
@@ -15,6 +15,7 @@
           @edit-theme="openEditTheme"
           @progress-theme="openProgressTheme"
           @archive-theme="openArchiveTheme"
+          @delete-battlefield="onDeleteBattlefield()"
         />
 
         <BattlefieldConfigV1Section
@@ -80,8 +81,14 @@
  */
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import { useBattlefieldStore } from "@/store/modules/battlefieldStore";
+import {
+  createBattlefieldApi,
+  deleteBattlefieldApi,
+  publishBattlefieldApi,
+  replaceBattlefieldApi,
+} from "@/api/battlefieldManagement";
 import BattlefieldPageHeader from "@/components/battlefield/BattlefieldPageHeader.vue";
 import BattlefieldSidebar from "@/components/battlefield/BattlefieldSidebar.vue";
 import BattlefieldDetailPanel from "@/components/battlefield/BattlefieldDetailPanel.vue";
@@ -131,8 +138,21 @@ const activeTheme = computed((): LongTermTheme | null => {
 });
 
 onMounted(() => {
-  store.loadBattlefieldsFromMock();
+  // 优先从 agentbuilder 后端加载；后端不可用时 store 自动回退 Mock
+  void store.loadBattlefields();
 });
+
+/** 把本地聚合根写回后端，失败只告警不阻断页面操作。 */
+async function persistBattlefield(battlefieldId: string) {
+  const bf = store.battlefields.find((b) => b.id === battlefieldId);
+  if (!bf) return;
+  try {
+    const saved = await replaceBattlefieldApi(battlefieldId, bf);
+    store.replaceBattlefield(saved);
+  } catch (error) {
+    console.warn("[BattlefieldPage] 配置写入后端失败:", error);
+  }
+}
 
 /**
  * 监听选中战场 id。
@@ -163,16 +183,26 @@ function openEditBattlefield() {
   showBattlefieldWizard.value = true;
 }
 
-function onWizardSaveDraft(payload: BattlefieldCreateWizardSubmit) {
+async function onWizardSaveDraft(payload: BattlefieldCreateWizardSubmit) {
   if (battlefieldWizardMode.value === "edit") {
     const id = store.selectedBattlefieldId;
     if (!id) return;
     store.updateBattlefieldFromWizard(id, payload);
-    ElMessage.success("已保存战场草稿（Mock）");
+    await persistBattlefield(id);
+    ElMessage.success("已保存战场草稿");
     return;
   }
-  store.createBattlefieldFromWizard(payload);
-  ElMessage.success("已保存战场草稿（Mock）");
+  const { battlefieldId } = store.createBattlefieldFromWizard(payload);
+  const bf = store.battlefields.find((b) => b.id === battlefieldId);
+  if (bf) {
+    try {
+      const saved = await createBattlefieldApi(bf);
+      store.replaceBattlefield(saved);
+    } catch (error) {
+      console.warn("[BattlefieldPage] 创建战场写入后端失败:", error);
+    }
+  }
+  ElMessage.success("已保存战场草稿");
 }
 
 async function onWizardCreateAndEnter(payload: BattlefieldCreateWizardSubmit) {
@@ -183,8 +213,9 @@ async function onWizardCreateAndEnter(payload: BattlefieldCreateWizardSubmit) {
     const bf = store.selectedBattlefield;
     if (!bf) return;
     showBattlefieldWizard.value = false;
+    await persistBattlefield(id);
     await nextTick();
-    ElMessage.success("已保存战场（Mock）");
+    ElMessage.success("已保存战场");
     navigateToSituationMonitor(bf.id, bf.name, themeId);
     return;
   }
@@ -192,8 +223,14 @@ async function onWizardCreateAndEnter(payload: BattlefieldCreateWizardSubmit) {
   const bf = store.battlefields.find((b) => b.id === battlefieldId);
   if (!bf) return;
   showBattlefieldWizard.value = false;
+  try {
+    const saved = await createBattlefieldApi(bf);
+    store.replaceBattlefield(saved);
+  } catch (error) {
+    console.warn("[BattlefieldPage] 创建战场写入后端失败:", error);
+  }
   await nextTick();
-  ElMessage.success("已创建战场（Mock）");
+  ElMessage.success("已创建战场");
   navigateToSituationMonitor(bf.id, bf.name, themeId);
 }
 
@@ -210,11 +247,52 @@ function onFocusRuleViewPublishDiff() {
   showPublishPreview.value = true;
 }
 
-function onPublishConfirm() {
+async function onPublishConfirm() {
   const bfId = store.selectedBattlefieldId;
   if (!bfId) return;
-  store.publishBattlefield(bfId);
-  ElMessage.success("已发布关注配置（Mock）");
+  try {
+    const published = await publishBattlefieldApi(bfId);
+    store.replaceBattlefield(published);
+    showPublishPreview.value = false;
+    ElMessage.success("已发布关注配置");
+  } catch (error) {
+    console.warn("[BattlefieldPage] 发布失败:", error);
+  }
+}
+
+/**
+ * 删除战场：二次确认 → 调用后端 DELETE → 成功后从本地列表移除。
+ * 后端删除失败时不改动本地数据，避免出现「页面已删、库中仍在」的不一致。
+ * @param id 战场 id；详情面板入口不传时取当前选中项
+ */
+async function onDeleteBattlefield(id?: string) {
+  const targetId = id ?? store.selectedBattlefieldId;
+  if (!targetId) return;
+  const bf = store.battlefields.find((b) => b.id === targetId);
+  if (!bf) return;
+  try {
+    await ElMessageBox.confirm(
+      `确定删除战场「${bf.name}」吗？其下 ${bf.themes.length} 个长期主题及全部分析配置将一并删除，操作不可恢复。`,
+      "删除战场",
+      {
+        type: "warning",
+        confirmButtonText: "确认删除",
+        cancelButtonText: "取消",
+        confirmButtonClass: "el-button--danger",
+      },
+    );
+  } catch {
+    return; // 用户取消
+  }
+  try {
+    await deleteBattlefieldApi(targetId);
+    store.removeBattlefield(targetId);
+    configV1Visible.value = false;
+    ElMessage.success("已删除战场");
+  } catch (error) {
+    // 请求工具已统一弹出错误提示，这里仅记录；本地数据保持不变以免与后端不一致
+    console.warn("[BattlefieldPage] 删除战场失败:", error);
+  }
 }
 
 function openArchiveTheme(themeId: string) {
@@ -222,18 +300,20 @@ function openArchiveTheme(themeId: string) {
   showThemeArchive.value = true;
 }
 
-function onArchiveThemeConfirm() {
+async function onArchiveThemeConfirm() {
   const bfId = store.selectedBattlefieldId;
   if (!bfId || !activeThemeId.value) return;
   store.archiveTheme(bfId, activeThemeId.value);
-  ElMessage.success("已归档主题（Mock）");
+  await persistBattlefield(bfId);
+  ElMessage.success("已归档主题");
 }
 
-function onScopeSubmit(scope: BattlefieldScope) {
+async function onScopeSubmit(scope: BattlefieldScope) {
   const id = store.selectedBattlefieldId;
   if (!id) return;
   store.updateBattlefieldScope(id, scope);
-  ElMessage.success("已更新战场范围（Mock）");
+  await persistBattlefield(id);
+  ElMessage.success("已更新战场范围");
 }
 
 function openEditTheme(themeId: string) {
@@ -246,18 +326,20 @@ function openProgressTheme(themeId: string) {
   showThemeProgress.value = true;
 }
 
-function onEditTheme(payload: LongTermThemeEditPayload) {
+async function onEditTheme(payload: LongTermThemeEditPayload) {
   const bfId = store.selectedBattlefieldId;
   if (!bfId || !activeThemeId.value) return;
   store.updateTheme(bfId, activeThemeId.value, payload);
-  ElMessage.success("已保存主题配置（Mock）");
+  await persistBattlefield(bfId);
+  ElMessage.success("已保存主题配置");
 }
 
-function onThemeProgress(note: string) {
+async function onThemeProgress(note: string) {
   const bfId = store.selectedBattlefieldId;
   if (!bfId || !activeThemeId.value) return;
   store.recordThemeProgress(bfId, activeThemeId.value, note);
-  ElMessage.success("已记录进展（Mock）");
+  await persistBattlefield(bfId);
+  ElMessage.success("已记录进展");
 }
 
 function openParamDetail(label: string) {

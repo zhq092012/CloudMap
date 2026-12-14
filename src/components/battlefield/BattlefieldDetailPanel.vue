@@ -21,6 +21,9 @@
         <el-button size="small" type="default" @click="emit('open-config-v1')">配置 v1</el-button>
         <el-button size="small" type="default" @click="emit('edit-battlefield')">编辑战场</el-button>
         <el-button type="primary" size="small" @click="emit('publish')">查看修改并发布</el-button>
+        <el-button size="small" type="danger" plain @click="emit('delete-battlefield')">
+          删除战场
+        </el-button>
       </div>
     </div>
 
@@ -181,6 +184,7 @@ const emit = defineEmits<{
   "edit-theme": [themeId: string];
   "progress-theme": [themeId: string];
   "archive-theme": [themeId: string];
+  "delete-battlefield": [];
 }>();
 
 const store = useBattlefieldStore();

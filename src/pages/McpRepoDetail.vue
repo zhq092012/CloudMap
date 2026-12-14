@@ -21,7 +21,8 @@ interface HeaderRow { key: string; value: string; secret: boolean; }
 interface EnvRow { key: string; value: string; }
 interface QueryRow { key: string; value: string; }
 interface ToolParamRow { key: string; value: string; }
-interface ToolDefaultRow { toolName: string; params: ToolParamRow[]; }
+type ToolParamMode = "kv" | "json";
+interface ToolDefaultRow { toolName: string; mode: ToolParamMode; params: ToolParamRow[]; jsonText: string; }
 
 const form = reactive({
   id: isCreate.value ? "" : initialId.value,
@@ -86,40 +87,66 @@ function textToReadOnlyTools(t: string): string[] | null {
   return arr.length ? arr : null;
 }
 
-function safeJsonParse(s: string): unknown {
-  try { return JSON.parse(s); } catch { return {}; }
+function parseJsonText(text: string): unknown {
+  return JSON.parse(text);
 }
+
 function toolDefaultsToRows(td?: Record<string, unknown> | null): ToolDefaultRow[] {
   if (!td) return [];
-  return Object.entries(td).map(([toolName, params]) => ({
-    toolName,
-    params:
-      params && typeof params === "object" && !Array.isArray(params)
+  return Object.entries(td).map(([toolName, params]) => {
+    const isObject = params && typeof params === "object" && !Array.isArray(params);
+    const hasNested = isObject && Object.values(params as Record<string, unknown>).some(
+      (v) => v !== null && typeof v === "object",
+    );
+    if (isObject && hasNested) {
+      return { toolName, mode: "json" as const, params: [], jsonText: JSON.stringify(params, null, 2) };
+    }
+    return {
+      toolName,
+      mode: "kv" as const,
+      params: isObject
         ? Object.entries(params as Record<string, unknown>).map(([key, value]) => ({
             key,
             value: typeof value === "string" ? value : JSON.stringify(value),
           }))
         : [],
-  }));
+      jsonText: isObject ? JSON.stringify(params, null, 2) : "{}",
+    };
+  });
 }
+
 function rowsToToolDefaults(rows: ToolDefaultRow[]): Record<string, unknown> | null {
   const out: Record<string, unknown> = {};
   for (const r of rows) {
-    if (!r.toolName.trim()) continue;
+    const name = r.toolName.trim();
+    if (!name) continue;
+    if (r.mode === "json") {
+      const text = r.jsonText.trim();
+      if (!text) { out[name] = {}; continue; }
+      const parsed = parseJsonText(text);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error(`工具 ${name} 的 JSON 参数必须是对象`);
+      }
+      out[name] = parsed;
+      continue;
+    }
     const inner: Record<string, unknown> = {};
     for (const p of r.params) {
       if (!p.key.trim()) continue;
       const trimmed = p.value.trim();
-      inner[p.key.trim()] =
-        trimmed.startsWith("{") || trimmed.startsWith("[") ? safeJsonParse(trimmed) : trimmed;
+      if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+        inner[p.key.trim()] = parseJsonText(trimmed); // invalid JSON surfaces as save error
+      } else {
+        inner[p.key.trim()] = p.value;
+      }
     }
-    out[r.toolName.trim()] = inner;
+    out[name] = inner;
   }
   return Object.keys(out).length ? out : null;
 }
 
 // -----------------------------------------------------------------
-//  Validation (row-level, not JSON.parse).
+//  Validation (row-level; JSON mode validates parseability).
 // -----------------------------------------------------------------
 const idErr = ref("");
 const nameErr = ref("");
@@ -129,6 +156,45 @@ const headersErr = ref("");
 const envErr = ref("");
 const queryParamsErr = ref("");
 const toolDefaultsErr = ref("");
+
+function switchToolMode(tr: ToolDefaultRow, mode: ToolParamMode) {
+  if (tr.mode === mode) return;
+  if (mode === "json") {
+    const obj: Record<string, unknown> = {};
+    for (const p of tr.params) {
+      if (!p.key.trim()) continue;
+      const trimmed = p.value.trim();
+      if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+        try { obj[p.key.trim()] = JSON.parse(trimmed); } catch { obj[p.key.trim()] = p.value; }
+      } else {
+        obj[p.key.trim()] = p.value;
+      }
+    }
+    tr.jsonText = JSON.stringify(obj, null, 2);
+  } else {
+    try {
+      const parsed = tr.jsonText.trim() ? JSON.parse(tr.jsonText) : {};
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        toolDefaultsErr.value = "JSON 必须是对象，无法切换为键值模式";
+        return;
+      }
+      const hasNested = Object.values(parsed as Record<string, unknown>).some((v) => v !== null && typeof v === "object");
+      if (hasNested) {
+        toolDefaultsErr.value = "包含嵌套对象，无法无损切换为键值模式";
+        return;
+      }
+      tr.params = Object.entries(parsed as Record<string, unknown>).map(([key, value]) => ({
+        key,
+        value: typeof value === "string" ? value : JSON.stringify(value),
+      }));
+    } catch {
+      toolDefaultsErr.value = "JSON 格式无效，无法切换为键值模式";
+      return;
+    }
+  }
+  toolDefaultsErr.value = "";
+  tr.mode = mode;
+}
 
 const ID_RE = /^[a-z0-9_-]+$/;
 
@@ -190,10 +256,23 @@ function validateForm(): boolean {
     const e = validateUniqueKeyRows(form.queryParamRows, (r) => r.key, "查询参数");
     if (e) { queryParamsErr.value = e; ok = false; }
   }
-  // tool defaults — unique tool names
+  // tool defaults — unique tool names + JSON mode validity
   if (form.toolDefaultRows.length > 0) {
     const e = validateUniqueKeyRows(form.toolDefaultRows, (r) => r.toolName, "工具");
     if (e) { toolDefaultsErr.value = e; ok = false; }
+    for (const r of form.toolDefaultRows) {
+      if (r.mode !== "json") continue;
+      const text = r.jsonText.trim();
+      if (!text) continue;
+      try {
+        const parsed = JSON.parse(text);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          toolDefaultsErr.value = `工具 ${r.toolName || "(未命名)"} 的 JSON 参数必须是对象`; ok = false;
+        }
+      } catch {
+        toolDefaultsErr.value = `工具 ${r.toolName || "(未命名)"} 的 JSON 格式无效`; ok = false;
+      }
+    }
   }
   return ok;
 }
@@ -469,18 +548,33 @@ onMounted(async () => {
               <div class="mcpd-tool-head">
                 <span class="mcpd-tool-label">工具</span>
                 <el-input v-model="tr.toolName" placeholder="e.g. query_stock" style="flex:1" :disabled="saving" />
+                <el-radio-group :model-value="tr.mode" size="small" class="mcpd-mode" :disabled="saving" @change="(v: any) => switchToolMode(tr, v)">
+                  <el-radio-button value="kv">键值</el-radio-button>
+                  <el-radio-button value="json">JSON Body</el-radio-button>
+                </el-radio-group>
                 <el-button :icon="Close" circle text :disabled="saving" @click="form.toolDefaultRows.splice(ti, 1)" />
               </div>
-              <div class="mcpd-rows mcpd-params">
+              <div v-if="tr.mode === 'kv'" class="mcpd-rows mcpd-params">
                 <div v-for="(p, pi) in tr.params" :key="'p' + pi" class="mcpd-row">
                   <el-input v-model="p.key" placeholder="参数名" style="width:40%" :disabled="saving" />
-                  <el-input v-model="p.value" placeholder='值 或 {"json":...}' style="flex:1" :disabled="saving" />
+                  <el-input v-model="p.value" placeholder='值（支持数字/JSON）' style="flex:1" :disabled="saving" />
                   <el-button :icon="Close" circle text :disabled="saving" @click="tr.params.splice(pi, 1)" />
                 </div>
                 <el-button size="small" link :icon="Plus" :disabled="saving" @click="tr.params.push({ key: '', value: '' })">+ 添加参数</el-button>
+                <p class="mcpd-field-hint mcpd-json-hint">按 key-value 传参（如 ontology-query-mcp）。</p>
+              </div>
+              <div v-else class="mcpd-params">
+                <el-input
+                  v-model="tr.jsonText"
+                  type="textarea"
+                  :rows="5"
+                  :disabled="saving"
+                  placeholder='{ "data": { "name": "查询", "pageSize": 10 } }'
+                />
+                <p class="mcpd-field-hint mcpd-json-hint">整个对象作为该工具参数（POST body 方式，如 graph-query-mcp）。</p>
               </div>
             </div>
-            <el-button size="small" :icon="Plus" :disabled="saving" @click="form.toolDefaultRows.push({ toolName: '', params: [] })">+ 添加工具</el-button>
+            <el-button size="small" :icon="Plus" :disabled="saving" @click="form.toolDefaultRows.push({ toolName: '', mode: 'kv', params: [], jsonText: '{}' })">+ 添加工具</el-button>
             <p v-if="toolDefaultsErr" class="mcpd-field-err">{{ toolDefaultsErr }}</p>
           </el-form-item>
         </el-form>
