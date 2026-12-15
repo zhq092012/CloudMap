@@ -1004,10 +1004,10 @@ export const useHomeStore = defineStore("home", {
       this.graphData = null;
     },
 
-    /** 加载设施数据 */
-    async loadFacilities() {
+    /** 加载设施数据；传入英文区域名时只取该区域设施，省略或 Global 时取全部。 */
+    async loadFacilities(region?: string) {
       try {
-        this.facilities = await fetchFacilitiesAPI();
+        this.facilities = await fetchFacilitiesAPI(region ? { region } : undefined);
       } catch (error) {
         console.error("Failed to load facilities:", error);
         this.facilities = [];
