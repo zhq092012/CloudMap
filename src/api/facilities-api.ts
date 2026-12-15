@@ -51,5 +51,7 @@ export async function getFacilities(
     threatLevel?: string
   }
 ): Promise<Facility[]> {
-  return requestAPI.get('/api/v1/facilities', { params })
+  // requestAPI.get 的第二个参数即 query params 对象本身，不能再用 { params } 包裹，
+  // 否则会序列化成 params[region]=xxx，后端 @RequestParam region 取不到值而返回全部设施。
+  return requestAPI.get('/api/v1/facilities', params)
 }

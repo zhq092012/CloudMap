@@ -87,7 +87,12 @@
             <el-input v-model="step2.themeName" />
           </el-form-item>
           <el-form-item label="关注区域">
-            <el-select v-model="step2.scopePresetId" class="bf-create__full">
+            <el-select
+              v-model="step2.scopePresetId"
+              class="bf-create__full"
+              filterable
+              placeholder="选择关注区域"
+            >
               <el-option
                 v-for="p in scopePresets"
                 :key="p.id"
@@ -95,6 +100,9 @@
                 :value="p.id"
               />
             </el-select>
+            <p v-if="regionsLoadFailed" class="bf-create__region-warn">
+              区域列表加载失败，已使用内置区域；请检查 services 服务后重试
+            </p>
           </el-form-item>
           <el-form-item label="查看最近多少小时">
             <el-input-number
@@ -246,6 +254,7 @@ import { computed, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import type { Battlefield, BattlefieldCreateWizardSubmit } from "@/types/battlefieldManagement";
 import { previewBattlefieldFromSentence } from "@/api/battlefieldManagement";
+import { listRegions, type Region } from "@/api/regions";
 import BattlefieldScopeMap from "@/components/battlefield/BattlefieldScopeMap.vue";
 import {
   BATTLEFIELD_CREATE_FOCUS_OPTIONS,
@@ -257,6 +266,8 @@ import {
   getScopePresetById,
   matchFocusIdsFromKeywords,
   parseSupplementalKeywords,
+  regionToPreset,
+  setRegions,
   type BattlefieldCreateStep2Draft,
 } from "@/utils/battlefieldCreateWizard";
 
@@ -285,6 +296,9 @@ const emit = defineEmits<{
 const step = ref<1 | 2 | 3>(1);
 const intentText = ref("");
 const quickStartId = ref<string | null>(null);
+/** regions 表数据源（含中文 label）；加载失败时使用内置预设。 */
+const regions = ref<Region[]>([]);
+const regionsLoadFailed = ref(false);
 
 const step2 = reactive<BattlefieldCreateStep2Draft>({
   battlefieldName: "",
@@ -298,7 +312,10 @@ const step2 = reactive<BattlefieldCreateStep2Draft>({
 });
 
 const quickStarts = BATTLEFIELD_CREATE_QUICK_STARTS;
-const scopePresets = BATTLEFIELD_SCOPE_PRESETS;
+/** 下拉数据源：优先 regions 的 (id,label)，回退内置三个预设。 */
+const scopePresets = computed(() =>
+  regions.value.length > 0 ? regions.value.map(regionToPreset) : BATTLEFIELD_SCOPE_PRESETS,
+);
 const focusOptions = BATTLEFIELD_CREATE_FOCUS_OPTIONS;
 
 /**
@@ -413,12 +430,43 @@ watch(
   () => props.visible,
   (open) => {
     if (!open) return;
-    resetWizard();
-    if (props.mode === "edit" && props.editBattlefield) {
-      hydrateFromBattlefield(props.editBattlefield);
-    }
+    void ensureRegionsLoaded().then(() => {
+      resetWizard();
+      if (props.mode === "edit" && props.editBattlefield) {
+        hydrateFromBattlefield(props.editBattlefield);
+      }
+    });
   },
 );
+
+/** 加载 regions 数据源；失败时回退内置预设，不阻塞向导。 */
+async function ensureRegionsLoaded(): Promise<void> {
+  if (regions.value.length > 0) return;
+  try {
+    const list = await listRegions();
+    if (Array.isArray(list) && list.length > 0) {
+      regions.value = list;
+      setRegions(list);
+      regionsLoadFailed.value = false;
+    } else {
+      regionsLoadFailed.value = true;
+      setRegions([]);
+    }
+  } catch (error) {
+    console.warn("[BattlefieldCreateDialog] regions 加载失败，回退内置预设:", error);
+    regionsLoadFailed.value = true;
+    setRegions([]);
+  }
+}
+
+/** 默认区域 id：有 regions 时用 Global，否则内置 middle-east。 */
+function defaultScopeId(): string {
+  if (regions.value.length > 0) {
+    const g = regions.value.find((r) => r.name === "Global") ?? regions.value[0];
+    return String(g.id);
+  }
+  return "middle-east";
+}
 
 function resetWizard() {
   step.value = 1;
@@ -427,7 +475,7 @@ function resetWizard() {
   Object.assign(step2, {
     battlefieldName: "",
     themeName: "",
-    scopePresetId: "middle-east",
+    scopePresetId: defaultScopeId(),
     observationWindowHours: 24,
     intentDescription: "",
     selectedFocusIds: [] as string[],
@@ -452,15 +500,21 @@ function applyQuickStart(qs: (typeof quickStarts)[number]) {
 }
 
 async function goStep2() {
+  // 本地先基于 regions + 描述生成草稿（战场名称/主题/区域/观察窗口）。
   let draft = buildStep2DraftFromIntent(intentText.value, quickStartId.value);
+  const usingRegions = regions.value.length > 0;
   try {
-    // 优先调用后端「战场构建规划师」的一句话解析；失败时回退前端本地规则
+    // 后端「战场构建规划师」只用于补充关注项与检索词；其 scopePresetId 是旧预设 id，
+    // 与 regions 不匹配，故在 regions 模式下丢弃后端的名称/主题/区域，保留本地结果。
     const analysis = await previewBattlefieldFromSentence(intentText.value, draft.owner);
     draft = {
-      battlefieldName: analysis.draft.battlefieldName || draft.battlefieldName,
-      themeName: analysis.draft.themeName || draft.themeName,
-      scopePresetId: analysis.draft.scopePresetId || draft.scopePresetId,
-      observationWindowHours: analysis.draft.observationWindowHours || draft.observationWindowHours,
+      battlefieldName: usingRegions
+        ? draft.battlefieldName
+        : analysis.draft.battlefieldName || draft.battlefieldName,
+      themeName: usingRegions ? draft.themeName : analysis.draft.themeName || draft.themeName,
+      scopePresetId: usingRegions ? draft.scopePresetId : analysis.draft.scopePresetId || draft.scopePresetId,
+      observationWindowHours:
+        analysis.draft.observationWindowHours || draft.observationWindowHours,
       intentDescription: analysis.draft.intentDescription || draft.intentDescription,
       selectedFocusIds: matchFocusIdsFromKeywords(analysis.draft.focusTags),
       supplementalKeywords:
@@ -486,10 +540,21 @@ async function goStep2() {
 }
 
 function buildSubmitPayload(): BattlefieldCreateWizardSubmit {
+  let regionName: string | undefined;
+  let regionLabel: string | undefined;
+  try {
+    const preset = getScopePresetById(step2.scopePresetId);
+    regionName = preset.regionName;
+    regionLabel = preset.label;
+  } catch {
+    // 未知预设时留空，态势页将展示全部设施
+  }
   return {
     battlefieldName: step2.battlefieldName.trim(),
     themeName: step2.themeName.trim(),
     scopePresetId: step2.scopePresetId,
+    regionName,
+    regionLabel,
     observationWindowHours: step2.observationWindowHours,
     intentDescription: step2.intentDescription.trim(),
     focusTags: focusIdsToLabels(step2.selectedFocusIds),
@@ -687,6 +752,13 @@ function createAndEnter() {
 
 .bf-create__full {
   width: 100%;
+}
+
+.bf-create__region-warn {
+  margin: 6px 0 0;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: #f59e0b;
 }
 
 .bf-create__focus-grid {

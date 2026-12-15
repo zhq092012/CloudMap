@@ -27,6 +27,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, watch, ref } from "vue";
+import { useRoute } from "vue-router";
 import { useHomeStore } from "@/store/modules/homeStore";
 import { useLoadingStore } from "@/store/modules/loadingStore";
 import { useArticlesList } from "@/composables/useArticles";
@@ -879,6 +880,77 @@ const fetchWarningData = async () => {
   }
 };
 /**
+ * 渲染（或重绘）设施点位图层。
+ *
+ * <p>设施数据由 homeStore.loadFacilities 按战场关注区 region 拉取。当同一 Map 实例内
+ * 从战场跳转到态势页（或切换战场）时，region 变化会重新拉取数据，必须据此重建 marker，
+ * 否则图层仍停留在上一次的全量设施，出现「已按区域过滤但地图仍显示全部」的问题。
+ */
+const renderFacilityLayer = () => {
+  if (!map) return;
+  /** 先移除旧图层，避免重复叠加 */
+  if (facilitiesLayer) {
+    map.removeLayer(facilitiesLayer);
+    facilitiesLayer.clearLayers();
+  }
+  /** 渲染设施点位 */
+  const facilityGroup = L.layerGroup();
+  facilitiesLayer = facilityGroup;
+  facilityMarkersByType = {};
+  /** 渲染设施点位 */
+  homeStore.facilities.forEach((facility) => {
+    /** 规范化设施类型 */
+    const normalizedType = normalizeFacilityType(facility.type);
+    /** 中文名称 */
+    const zhName = facility.nameZh || facility.name;
+    /** 中文描述 */
+    const zhDesc = facility.descriptionZh || facility.description || "—";
+    /** 中文类型标签 */
+    const typeLabelZh = FACILITY_TYPE_LABELS_ZH[normalizedType] || normalizedType;
+    /** 城市 */
+    const cityText = facility.city || "—";
+    /** 操作方 */
+    const operatorText = facility.operator || "—";
+    /** 威胁等级 */
+    const threatText = (facility.threatLevel && FACILITY_THREAT_LEVELS_ZH[facility.threatLevel]) || facility.threatLevel || "—";
+    /** 设施标记 */
+    const marker = L.marker([facility.latitude, facility.longitude], {
+      /** 设施图标 */
+      icon: createFacilityIcon(facility.type),
+      /** 中文名称 */
+      title: zhName,
+      /** 悬浮时上升 */
+      riseOnHover: true,
+    });
+    /** 设施类型 */
+    marker.facilityType = facility.type;
+    /** 绑定弹窗 */
+    marker.bindPopup(
+      `<div style="font-size:14px;line-height:1.6;color:#efefef;">
+        <strong style="font-size:15px;display:block;margin-bottom:6px;margin-top:20px;">${zhName}</strong>
+        <div>国家：${facility.country}</div>
+        <div>城市：${cityText}</div>
+        <div>类型：${typeLabelZh}</div>
+        <div>威胁等级：${threatText}</div>
+        <div>操作方：${operatorText}</div>
+        <div style="margin-top:6px;">${zhDesc}</div>
+      </div>`,
+      { minWidth: 240 }
+    );
+    /** 添加到设施组 */
+    facilityGroup.addLayer(marker);
+    /** 按类型分组 */
+    if (!facilityMarkersByType[normalizedType]) {
+      facilityMarkersByType[normalizedType] = [];
+    }
+    facilityMarkersByType[normalizedType].push(marker);
+  });
+  facilityGroup.addTo(map);
+  /** 重建后按当前显隐开关重新应用（沿用用户此前的图标/类型开关状态） */
+  applyLayerVisibility();
+};
+
+/**
  * 初始化地图
  */
 const initMap = async () => {
@@ -1003,59 +1075,8 @@ const initMap = async () => {
     },
   };
 
-  /** 渲染设施点位 */
-  const facilityGroup = L.layerGroup();
-  facilitiesLayer = facilityGroup;
-  facilityMarkersByType = {};
-  /** 渲染设施点位 */
-  homeStore.facilities.forEach((facility) => {
-    /** 规范化设施类型 */
-    const normalizedType = normalizeFacilityType(facility.type);
-    /** 中文名称 */
-    const zhName = facility.nameZh || facility.name;
-    /** 中文描述 */
-    const zhDesc = facility.descriptionZh || facility.description || "—";
-    /** 中文类型标签 */
-    const typeLabelZh = FACILITY_TYPE_LABELS_ZH[normalizedType] || normalizedType;
-    /** 城市 */
-    const cityText = facility.city || "—";
-    /** 操作方 */
-    const operatorText = facility.operator || "—";
-    /** 威胁等级 */
-    const threatText = (facility.threatLevel && FACILITY_THREAT_LEVELS_ZH[facility.threatLevel]) || facility.threatLevel || "—";
-    /** 设施标记 */
-    const marker = L.marker([facility.latitude, facility.longitude], {
-      /** 设施图标 */
-      icon: createFacilityIcon(facility.type),
-      /** 中文名称 */
-      title: zhName,
-      /** 悬浮时上升 */
-      riseOnHover: true,
-    });
-    /** 设施类型 */
-    marker.facilityType = facility.type;
-    /** 绑定弹窗 */
-    marker.bindPopup(
-      `<div style="font-size:14px;line-height:1.6;color:#efefef;">
-        <strong style="font-size:15px;display:block;margin-bottom:6px;margin-top:20px;">${zhName}</strong>
-        <div>国家：${facility.country}</div>
-        <div>城市：${cityText}</div>
-        <div>类型：${typeLabelZh}</div>
-        <div>威胁等级：${threatText}</div>
-        <div>操作方：${operatorText}</div>
-        <div style="margin-top:6px;">${zhDesc}</div>
-      </div>`,
-      { minWidth: 240 }
-    );
-    /** 添加到设施组 */
-    facilityGroup.addLayer(marker);
-    /** 按类型分组 */
-    if (!facilityMarkersByType[normalizedType]) {
-      facilityMarkersByType[normalizedType] = [];
-    }
-    facilityMarkersByType[normalizedType].push(marker);
-  });
-  facilityGroup.addTo(map);
+  /** 渲染设施点位（按当前 facilityRegion 过滤后的 homeStore.facilities） */
+  renderFacilityLayer();
 
   /** 设施可见性变化时统一刷新图层 */
   watch(
@@ -1110,8 +1131,36 @@ const initMap = async () => {
 const selectedTopics = ref<string[]>([]);
 /** 搜索查询 */
 const searchQuery = ref("");
-/** 区域 */
-const region = ref(undefined); // 默认 Global；如需按区域过滤在此赋值
+/** 区域（文章列表过滤，保持原行为） */
+const region = ref(undefined);
+/**
+ * 设施过滤区域：来自战场跳转时携带的英文 region 名（regions.name / facilities.region）。
+ * Global 或未指定时为空字符串，表示展示全部设施。
+ */
+const facilityRegion = ref<string>("");
+const route = useRoute();
+function readRouteRegion(): void {
+  const raw = route.query.region;
+  const value = typeof raw === "string" ? raw : "";
+  facilityRegion.value = value && value !== "Global" ? value : "";
+}
+readRouteRegion();
+watch(
+  () => route.query.region,
+  () => {
+    const previous = facilityRegion.value;
+    readRouteRegion();
+    // 战场间切换（同一 Map 实例）时刷新设施数据并重绘图层。
+    // 仅更新 store 不够：设施 marker 在 initMap 里一次性渲染，必须显式重绘才会反映过滤结果。
+    if (previous !== facilityRegion.value && mapMountAlive) {
+      void homeStore
+        .loadFacilities(facilityRegion.value || undefined)
+        .then(() => {
+          if (mapMountAlive) renderFacilityLayer();
+        });
+    }
+  },
+);
 /** 时间窗口小时数 */
 const timeWindowHours = ref(24);
 /** 文章时间窗口 */
@@ -1200,8 +1249,8 @@ onMounted(async () => {
   }, 20000);
 
   try {
-    /** 加载设施数据 */
-    await homeStore.loadFacilities();
+    /** 加载设施数据（按战场选中区域过滤；Global/无参数时展示全部） */
+    await homeStore.loadFacilities(facilityRegion.value || undefined);
     if (!mapMountAlive) return;
     /** 初始化地图 */
     await initMap();

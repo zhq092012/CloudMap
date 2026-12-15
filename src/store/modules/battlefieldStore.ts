@@ -429,6 +429,10 @@ export const useBattlefieldStore = defineStore("battlefield", {
         scope: {
           crs: "WGS84",
           bbox: { ...preset.bbox },
+          templatePresetId: payload.scopePresetId,
+          regionName: payload.regionName ?? preset.regionName,
+          regionLabel: payload.regionLabel ?? preset.label,
+          displayLabel: payload.regionLabel ?? preset.label,
         },
         focusContent: { keywords, excludes: [] },
         operationalStrategy,
@@ -459,7 +463,15 @@ export const useBattlefieldStore = defineStore("battlefield", {
       if (payload.owner?.trim()) {
         bf.owner = payload.owner.trim();
       }
-      bf.scope = { crs: "WGS84", bbox: { ...preset.bbox } };
+      // 编辑后同样保留关注区信息（regionName 用于态势页设施过滤），避免丢失后退化为展示全部设施。
+      bf.scope = {
+        crs: "WGS84",
+        bbox: { ...preset.bbox },
+        templatePresetId: payload.scopePresetId,
+        regionName: payload.regionName ?? preset.regionName,
+        regionLabel: payload.regionLabel ?? preset.label,
+        displayLabel: payload.regionLabel ?? preset.label,
+      };
       bf.focusContent = {
         keywords: [...payload.focusTags, ...(payload.supplementalKeywords ?? [])].filter(Boolean),
         excludes: [...bf.focusContent.excludes],

@@ -40,8 +40,12 @@ export interface BattlefieldScope {
   bbox: BattlefieldScopeBBox;
   /** 范围展示名称 */
   displayLabel?: string;
-  /** 区域模板 id（battlefieldCreateWizard 预设） */
+  /** 区域模板 id（battlefieldCreateWizard 预设；regions 模式下为 String(region.id)） */
   templatePresetId?: string;
+  /** 英文区域名（对应 facilities.region，用于态势页按区域过滤设施） */
+  regionName?: string;
+  /** 区域中文展示名（regions.label） */
+  regionLabel?: string;
   /** WGS84 边界 GeoJSON 草案（Polygon / MultiPolygon JSON 字符串） */
   boundaryGeoJson?: string;
 }
@@ -239,8 +243,12 @@ export interface BattlefieldCreateWizardSubmit {
   battlefieldName: string;
   /** 首个长期主题名称 */
   themeName: string;
-  /** 关注区域预设 id（见 battlefieldCreateWizard） */
+  /** 关注区域预设 id（regions 模式下为 String(region.id)，见 battlefieldCreateWizard） */
   scopePresetId: string;
+  /** 英文区域名（对应 facilities.region / regions.name，用于态势页设施过滤） */
+  regionName?: string;
+  /** 区域中文展示名（regions.label） */
+  regionLabel?: string;
   /** 观察 / 查看窗口（小时） */
   observationWindowHours: number;
   /** 关注意图说明 */

@@ -89,6 +89,8 @@ import {
   publishBattlefieldApi,
   replaceBattlefieldApi,
 } from "@/api/battlefieldManagement";
+import { resolveBattlefieldRegionName, setRegions } from "@/utils/battlefieldCreateWizard";
+import { listRegions } from "@/api/regions";
 import BattlefieldPageHeader from "@/components/battlefield/BattlefieldPageHeader.vue";
 import BattlefieldSidebar from "@/components/battlefield/BattlefieldSidebar.vue";
 import BattlefieldDetailPanel from "@/components/battlefield/BattlefieldDetailPanel.vue";
@@ -140,6 +142,10 @@ const activeTheme = computed((): LongTermTheme | null => {
 onMounted(() => {
   // 优先从 agentbuilder 后端加载；后端不可用时 store 自动回退 Mock
   void store.loadBattlefields();
+  // 预加载 regions 数据源，供跳转态势页时把战场关注区解析为英文 region（facilities.region）。
+  void listRegions()
+    .then((list) => setRegions(list))
+    .catch((error) => console.warn("[BattlefieldPage] regions 加载失败:", error));
 });
 
 /** 把本地聚合根写回后端，失败只告警不阻断页面操作。 */
@@ -384,11 +390,15 @@ function navigateToSituationMonitor(
 ) {
   const bf = store.battlefields.find((b) => b.id === battlefieldId);
   const theme = themeId ? bf?.themes.find((t) => t.id === themeId) : undefined;
+  // region 为英文区域名（对应 facilities.region），供态势页只显示该区域设施；Global/空则展示全部。
+  // 内置战场与存量战场的 scope 可能没有 regionName，交由推导函数按 templatePresetId / bbox 兜底。
+  const regionName = resolveBattlefieldRegionName(bf);
   router.push({
     path: "/",
     query: {
       battlefieldId,
       battlefieldName,
+      ...(regionName ? { region: regionName } : {}),
       ...(themeId ? { themeId, themeName: theme?.name ?? "" } : {}),
     },
   });
